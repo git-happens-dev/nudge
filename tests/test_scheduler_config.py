@@ -74,3 +74,17 @@ def test_config_tolerates_garbage_and_unknown_keys(tmp_path):
 def test_missing_config_gives_defaults(tmp_path):
     s = config.load(tmp_path / "nope.json")
     assert s.nudge_interval == 60 and s.only_when_idle and s.idle_threshold == 50
+
+
+def test_stay_active_help_uses_settings():
+    pytest.importorskip("PySide6")
+    from nudge.ui.icons import stay_active_help
+
+    assert stay_active_help(Settings(), True) == (
+        "Also moves the pointer 1 px and back every minute, once you've been idle for 50 s, "
+        "so chat apps keep showing you as active.")
+    assert "every 2 minutes, once" in stay_active_help(Settings(nudge_interval=120), True)
+    assert "every 45 s, so" in stay_active_help(Settings(nudge_interval=45, only_when_idle=False), True)
+    assert "idle" not in stay_active_help(Settings(), False)  # no idle monitor on this desktop
+    assert "idle for 90 s," in stay_active_help(Settings(idle_threshold=90), True)  # not rounded
+    assert "idle for 2 minutes," in stay_active_help(Settings(idle_threshold=120), True)

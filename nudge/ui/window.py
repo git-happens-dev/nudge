@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from nudge import APP_NAME
+from nudge.core.config import Settings
 from nudge.core.controller import Mode, Status
 from nudge.ui import icons
 from nudge.ui.tray import DURATIONS
@@ -24,8 +25,7 @@ from nudge.ui.tray import DURATIONS
 MODE_HELP = {
     Mode.OFF: "Normal behaviour: the screen can lock and the computer can sleep.",
     Mode.AWAKE: "No screen lock, no dimming, no automatic suspend.",
-    Mode.ACTIVE: "Also moves the pointer 1 px and back now and then, so chat apps "
-                 "keep showing you as active.",
+    Mode.ACTIVE: "",  # filled in from the settings, see update_settings()
 }
 
 NO_TRAY_NOTE = (
@@ -62,6 +62,7 @@ class MainWindow(QWidget):
 
         self.group = QButtonGroup(self)
         self.radios: dict[Mode, QRadioButton] = {}
+        self.hints: dict[Mode, QLabel] = {}
         for mode in Mode:
             rb = QRadioButton(mode.label)
             rb.setIcon(icons.mode_icon(mode))
@@ -70,6 +71,7 @@ class MainWindow(QWidget):
             self.radios[mode] = rb
             rb.clicked.connect(lambda _=False, m=mode: ctx.set_mode(m))
             hint = QLabel(MODE_HELP[mode])
+            self.hints[mode] = hint
             hint.setWordWrap(True)
             hint.setContentsMargins(26, 0, 0, 0)
             hint.setStyleSheet("color: palette(placeholder-text);")
@@ -115,10 +117,18 @@ class MainWindow(QWidget):
         root.addLayout(buttons)
 
         ctx.status_changed.connect(self.update_status)
+        ctx.settings_changed.connect(self.update_settings)
+        self.update_settings(ctx.settings())
         self._tick = QTimer(self)  # keeps the countdown fresh
         self._tick.timeout.connect(lambda: self.timer.setText(icons.timer_text(ctx.status)))
         self._tick.start(1000)
         self.update_status(ctx.status)
+
+    def update_settings(self, settings: Settings) -> None:
+        text = icons.stay_active_help(settings, self.ctx.status.idle_supported)
+        self.hints[Mode.ACTIVE].setText(text)
+        if self.ctx.status.can_stay_active:
+            self.radios[Mode.ACTIVE].setToolTip(text)
 
     def update_status(self, st: Status) -> None:
         self.icon.setPixmap(icons.mode_icon(st.effective).pixmap(48, 48))

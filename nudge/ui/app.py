@@ -32,6 +32,7 @@ class AppContext(QObject):
     status_changed = Signal(object)  # Status
     event = Signal(str, str)  # kind, text
     show_requested = Signal()
+    settings_changed = Signal(object)  # Settings
 
     def __init__(self, app: QApplication, runner: AsyncRunner, service: Service, controller: Controller):
         super().__init__()
@@ -70,6 +71,7 @@ class AppContext(QObject):
     def apply_settings(self, new: Settings) -> None:
         old = self.controller.settings
         self.runner.submit(self.controller.apply_settings(new))
+        self.settings_changed.emit(new)
         if new.start_on_login != old.start_on_login:
             fut = self.runner.submit(set_autostart(new.start_on_login))
             fut.add_done_callback(self._autostart_done)
