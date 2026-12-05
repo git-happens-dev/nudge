@@ -4,12 +4,13 @@ desktop has no tray (stock GNOME without the AppIndicator extension)."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QCloseEvent, QFont
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QPushButton,
     QRadioButton,
     QVBoxLayout,
@@ -58,6 +59,7 @@ class MainWindow(QWidget):
         text.addWidget(self.timer)
         header.addLayout(text, 1)
         root.addLayout(header)
+        root.addWidget(self._build_countdown())
         root.addSpacing(6)
 
         self.group = QButtonGroup(self)
@@ -124,9 +126,65 @@ class MainWindow(QWidget):
         ctx.settings_changed.connect(self.update_settings)
         self.update_settings(ctx.settings())
         self._tick = QTimer(self)  # keeps the countdown fresh
-        self._tick.timeout.connect(lambda: self.timer.setText(icons.timer_text(ctx.status)))
-        self._tick.start(1000)
+        self._tick.timeout.connect(self._update_countdown)
+        self._tick.start(250)  # several times a second, so seconds never visibly skip
         self.update_status(ctx.status)
+
+    def _build_countdown(self) -> QFrame:
+        """Big "24:59" with the end time and a draining bar; shown only with a timer."""
+        box = QFrame()
+        box.setFrameShape(QFrame.Shape.StyledPanel)
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(12, 8, 12, 10)
+        row = QHBoxLayout()
+
+        self.countdown = QLabel()
+        f = self.countdown.font()
+        f.setPointSizeF(f.pointSizeF() * 2.6)
+        f.setWeight(QFont.Weight.Bold)
+        try:  # equal-width digits, so the number doesn't jiggle as it ticks (Qt >= 6.7)
+            f.setFeature(QFont.Tag("tnum"), 1)
+        except (AttributeError, TypeError):
+            pass
+        self.countdown.setFont(f)
+        row.addWidget(self.countdown)
+
+        side = QVBoxLayout()
+        side.addStretch(1)
+        left = QLabel("left")
+        left.setStyleSheet("color: palette(placeholder-text);")
+        self.ends_at = QLabel()
+        side.addWidget(left)
+        side.addWidget(self.ends_at)
+        side.addStretch(1)
+        row.addLayout(side)
+        row.addStretch(1)
+        layout.addLayout(row)
+
+        self.countdown_bar = QProgressBar()
+        self.countdown_bar.setRange(0, 1000)
+        self.countdown_bar.setTextVisible(False)
+        self.countdown_bar.setFixedHeight(6)
+        layout.addWidget(self.countdown_bar)
+
+        self.countdown_box = box
+        box.hide()
+        return box
+
+    def _update_countdown(self) -> None:
+        st = self.ctx.status
+        left = icons.remaining(st)
+        if left is None:
+            if self.countdown_box.isVisible():
+                self.countdown_box.hide()
+                self.timer.show()
+            return
+        self.countdown.setText(icons.clock_text(left))
+        self.ends_at.setText(icons.ends_at_text(st))
+        self.countdown_bar.setValue(round(icons.progress(st) * 1000))
+        if not self.countdown_box.isVisible():
+            self.timer.hide()  # the panel says it all
+            self.countdown_box.show()
 
     def set_tray_available(self, available: bool) -> None:
         self.no_tray_note.setVisible(not available)
@@ -142,6 +200,7 @@ class MainWindow(QWidget):
         self.icon.setPixmap(icons.mode_icon(st.effective).pixmap(48, 48))
         self.headline.setText(icons.headline(st))
         self.timer.setText(icons.timer_text(st))
+        self._update_countdown()
         self.radios[st.mode].setChecked(True)
         active = self.radios[Mode.ACTIVE]
         active.setEnabled(st.can_stay_active)

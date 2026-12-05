@@ -47,6 +47,8 @@ class Status:
     effective: Mode
     #: Epoch seconds when the timer turns Nudge off, or None.
     until: float | None
+    #: Length in seconds of the running timer (for progress displays), or None.
+    timer_total: float | None
     inhibiting: bool
     pointer_session: bool
     #: Why effective is lower than mode, if it is.
@@ -96,6 +98,7 @@ class Controller:
 
         self._mode = Mode.OFF
         self._until: float | None = None
+        self._timer_total: float | None = None
         self._inhibiting = False
         self._inhibit_retry_at = 0.0
         self._inhibit_checked_at = 0.0
@@ -147,6 +150,7 @@ class Controller:
             mode=self._mode,
             effective=self._effective(self._clock()),
             until=self._until,
+            timer_total=self._timer_total,
             inhibiting=self._inhibiting,
             pointer_session=bool(b.pointer and b.pointer.started),
             paused=self._paused,
@@ -187,6 +191,7 @@ class Controller:
     def _set_mode(self, mode: Mode, duration: float | None) -> None:
         self._mode = mode
         self._until = self._clock() + duration if (duration and mode != Mode.OFF) else None
+        self._timer_total = duration if self._until is not None else None
         self._message = None
         self._inhibit_retry_at = 0.0  # a fresh request deserves a fresh try
         if mode == Mode.ACTIVE:
@@ -275,7 +280,7 @@ class Controller:
         now = self._clock()
 
         if self._until is not None and now >= self._until:
-            self._mode, self._until = Mode.OFF, None
+            self._mode, self._until, self._timer_total = Mode.OFF, None, None
             self._message = None
             self._emit("timer_ended", "Timer ended: your computer can sleep again.")
 

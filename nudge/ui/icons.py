@@ -8,7 +8,6 @@ from PySide6.QtGui import QIcon
 
 from nudge.core.config import Settings
 from nudge.core.controller import Mode, Status
-from nudge.core.scheduler import format_duration
 
 
 def _path(name: str) -> str:
@@ -34,12 +33,44 @@ def headline(st: Status) -> str:
     return text
 
 
+def remaining(st: Status) -> float | None:
+    """Seconds left on the timer, or None if no timer is running."""
+    if st.mode == Mode.OFF or st.until is None:
+        return None
+    return max(0.0, st.until - time.time())
+
+
+def clock_text(seconds: float) -> str:
+    """Countdown style: "4:59", "24:59", "1:04:59"."""
+    total = int(seconds + 0.999)  # round up: never show 0:00 while still on
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def ends_at_text(st: Status) -> str:
+    """e.g. "Turns off at 15:42" (adds the weekday if it's not today)."""
+    end = time.localtime(st.until)
+    today = time.localtime()
+    day = "" if end.tm_yday == today.tm_yday and end.tm_year == today.tm_year else time.strftime("%a ", end)
+    return f"Turns off at {day}{time.strftime('%H:%M', end)}"
+
+
+def progress(st: Status) -> float:
+    """Fraction of the timer still left, 1.0 → 0.0."""
+    left = remaining(st)
+    if left is None or not st.timer_total:
+        return 0.0
+    return max(0.0, min(1.0, left / st.timer_total))
+
+
 def timer_text(st: Status) -> str:
     if st.mode == Mode.OFF:
         return "Your computer behaves normally."
-    if st.until is None:
+    left = remaining(st)
+    if left is None:
         return "Until you turn it off"
-    return f"Turns off in {format_duration(st.until - time.time())}"
+    return f"{clock_text(left)} left · {ends_at_text(st).lower().replace('turns off', 'off')}"
 
 
 def _span(seconds: int) -> str:

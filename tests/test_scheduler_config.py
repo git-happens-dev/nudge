@@ -113,3 +113,26 @@ def test_config_file_is_private(tmp_path):
     p = tmp_path / "c.json"
     config.save(Settings(portal_restore_token="secret"), p)
     assert (p.stat().st_mode & 0o777) == 0o600
+
+
+def test_countdown_text():
+    pytest.importorskip("PySide6")
+    from nudge.ui.icons import clock_text
+
+    assert clock_text(1499.2) == "25:00"  # rounds up: never 0:00 while still on
+    assert clock_text(59) == "0:59"
+    assert clock_text(0.1) == "0:01"
+    assert clock_text(3600) == "1:00:00"
+    assert clock_text(3 * 3600 + 65) == "3:01:05"
+
+
+async def test_status_reports_timer_length():
+    from nudge.backends.base import Backends
+    from nudge.core.controller import Controller, Mode
+    from tests.fakes import FakeClock, FakeInhibitor
+
+    clock = FakeClock()
+    c = Controller(Backends(inhibitor=FakeInhibitor()), Settings(), clock=clock)
+    st = await c.set_mode(Mode.AWAKE, duration=1500)
+    assert st.timer_total == 1500 and st.until == clock.now + 1500
+    assert (await c.set_mode(Mode.AWAKE)).timer_total is None

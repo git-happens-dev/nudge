@@ -60,6 +60,11 @@ class Tray(QSystemTrayIcon):
         self.setContextMenu(menu)
         self.activated.connect(self._on_activated)
         ctx.status_changed.connect(self.update_status)
+        # Tick the tooltip and menu while a timer runs.
+        self._tick = QTimer(self)
+        self._tick.timeout.connect(lambda: icons.remaining(ctx.status) is not None
+                                   and self.update_status(ctx.status))
+        self._tick.start(1000)
         self.update_status(ctx.status)
         self.show()
 
