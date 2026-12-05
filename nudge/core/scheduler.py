@@ -22,6 +22,18 @@ class Schedule:
     start: str = "09:00"
     end: str = "17:30"
 
+    def validate(self) -> None:
+        """Repair hand-edited values so allows() can never raise."""
+        defaults = Schedule()
+        self.enabled = self.enabled if isinstance(self.enabled, bool) else False
+        days = self.days if isinstance(self.days, list) else defaults.days
+        self.days = sorted({d for d in days if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6})
+        for attr in ("start", "end"):
+            try:
+                setattr(self, attr, parse_clock(getattr(self, attr)).strftime("%H:%M"))
+            except (ValueError, TypeError, AttributeError):
+                setattr(self, attr, getattr(defaults, attr))
+
     def allows(self, when: datetime) -> bool:
         if not self.enabled:
             return True
@@ -46,6 +58,8 @@ class Schedule:
 
 def parse_clock(value: str) -> time:
     """Parse "9:00" or "17:30" into a time."""
+    if not isinstance(value, str):
+        raise ValueError(f"not a time of day: {value!r}")
     m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", value)
     if not m:
         raise ValueError(f"not a time of day: {value!r} (expected HH:MM)")

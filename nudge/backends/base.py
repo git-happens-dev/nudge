@@ -54,6 +54,17 @@ class IdleInhibitor(Backend):
     async def uninhibit(self) -> None:
         """Stop inhibiting. Calling it while not inhibiting is a no-op."""
 
+    async def is_held(self) -> bool:
+        """Whether the inhibit taken by inhibit() still exists.
+
+        Return False only when it is definitely gone (e.g. the service that
+        held it restarted), and forget it then, so inhibit() takes a new one.
+        """
+        return True
+
+    async def refresh(self) -> None:
+        """Called about once a second while inhibiting, for backends that must keep poking."""
+
     async def close(self) -> None:
         await self.uninhibit()
 
@@ -63,6 +74,9 @@ class PointerMover(Backend):
 
     #: Pause between the +1 and the -1 move, so both are seen as separate events.
     nudge_gap: float = 0.02
+    #: Why the system ended a started session on its own (e.g. the user pressed
+    #: "Stop" in the desktop's remote control indicator), else None.
+    closed_reason: str | None = None
 
     @abstractmethod
     async def start(self) -> None:

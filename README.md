@@ -50,9 +50,10 @@ On X11 sessions Qt also needs `libxcb-cursor0` (`sudo apt install libxcb-cursor0
 ### Flatpak (any distro)
 
 ```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.kde.Sdk//6.11 io.qt.PySide.BaseApp//6.11
-flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.nudge.Nudge.yml
-flatpak run io.github.nudge.Nudge
+flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.git_happens_dev.nudge.yml
+flatpak run io.github.git_happens_dev.nudge
 ```
 
 ### Windows 10/11
@@ -64,7 +65,14 @@ Run this in PowerShell from the repo root:
 powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
 ```
 
-Or run it from source with `py -m pip install . && nudge`.
+Or run it from source:
+
+```powershell
+py -m pip install .
+nudge
+```
+
+The tray app writes its log to `%LOCALAPPDATA%\Nudge\nudge.log`.
 
 ## Use
 
@@ -93,6 +101,7 @@ nudge run --headless  # no UI at all; control it with the commands above
 - turn on at start
 
 They are saved in `~/.config/nudge/config.json`, or `%APPDATA%\Nudge\config.json` on Windows.
+The log is in `~/.local/state/nudge/nudge.log` (`%LOCALAPPDATA%\Nudge\nudge.log` on Windows).
 
 ### What to expect on GNOME Wayland
 
@@ -102,14 +111,16 @@ They are saved in `~/.config/nudge/config.json`, or `%APPDATA%\Nudge\config.json
   end the session there. Nudge then falls back to Keep awake and says so.
 - If you decline the permission, Nudge also falls back to Keep awake and says why.
   To try again, choose Stay active from the menu.
+- While the permission dialog is open, everything else keeps working: Off, timers and Quit
+  close the request.
 
 ## How it works
 
-| | Linux (Wayland or X11) | Linux X11 fallback | Windows |
-|---|---|---|---|
-| Keep awake | Inhibit portal (idle + suspend), then `org.gnome.SessionManager`, then `org.freedesktop.ScreenSaver` | same | `SetThreadExecutionState` |
-| Stay active | RemoteDesktop portal, `NotifyPointerMotion(+1,0)` then `(-1,0)` | XTest relative motion | `SendInput` |
-| Idle time | `org.gnome.Mutter.IdleMonitor`, then `ScreenSaver.GetSessionIdleTime` | XScreenSaver | `GetLastInputInfo` |
+| | Linux | Windows |
+|---|---|---|
+| Keep awake | Inhibit portal, then `org.gnome.SessionManager`, then `org.freedesktop.ScreenSaver`. On plain X11 window managers: X screen saver reset plus a systemd-logind inhibitor. Last resort: logind alone (blocks suspend, not blanking). | `SetThreadExecutionState` |
+| Stay active | Wayland: RemoteDesktop portal, `NotifyPointerMotion(+1,0)` then `(-1,0)`. X11: XTest relative motion first (no permission dialog), the portal second. | `SendInput` |
+| Idle time | `org.gnome.Mutter.IdleMonitor`, then `ScreenSaver.GetSessionIdleTime` (not on KDE Wayland), then XScreenSaver on X11 | `GetLastInputInfo` |
 
 **Diagnostics** (tray menu, window, or `nudge diagnose`) shows which backend was picked
 for each role and why each of the others was skipped.
@@ -143,5 +154,6 @@ Layout:
 - `tests/` tests the controller, scheduler, config, IPC handler and backend selection
   against fake backends.
 
-The app ID `io.github.nudge.Nudge` is a placeholder. Change `APP_ID` in `nudge/__init__.py`,
-and rename the files in `packaging/`, before publishing.
+The app ID is `io.github.git_happens_dev.nudge`; Flathub requires it to match the GitHub
+repository. The PyPI distribution is called `nudge-awake` because `nudge` is taken there; the
+command and the Python package are still `nudge`.

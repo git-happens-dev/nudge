@@ -41,8 +41,12 @@ class AppContext(QObject):
         self.tray_available = QSystemTrayIcon.isSystemTrayAvailable()
         self.window = None
         self.tray = None
+        self.minimized = False
         self._quitting = False
         self.status_changed.connect(self._remember)
+        # Connect before subscribing, so no event emitted from the asyncio thread
+        # is lost; it is queued and shown once the event loop runs.
+        self.event.connect(self._show_event)
 
         async def hook() -> None:
             controller.subscribe(self.status_changed.emit)
@@ -77,8 +81,39 @@ class AppContext(QObject):
             fut.add_done_callback(self._autostart_done)
 
     def _autostart_done(self, fut) -> None:
-        if not fut.cancelled() and fut.exception() is not None:  # asyncio thread: hop via signal
-            self.event.emit("error", f"Could not change start on login: {fut.exception()}")
+        # Runs on the asyncio thread.
+        if fut.cancelled() or fut.exception() is None:
+            return
+        enabled = self.controller.settings.start_on_login
+        # Undo the setting, so the checkbox shows what is really configured.
+        self.runner.submit(self.controller.update_settings(start_on_login=not enabled))
+        what = "turn on" if enabled else "turn off"
+        self.event.emit("error", f"Could not {what} start on login: {fut.exception()}")
+
+    def ensure_tray(self) -> None:
+        """Create the tray icon once a tray host exists (it may appear after login)."""
+        if self.tray is not None or self._quitting or not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        from nudge.ui.tray import Tray  # noqa: PLC0415
+
+        self.tray_available = True
+        self.tray = Tray(self)
+        self.app.setQuitOnLastWindowClosed(False)
+        if self.window is not None:
+            self.window.set_tray_available(True)
+            if self.minimized:
+                self.window.hide()  # started for login: live in the tray
+        log.info("System tray found")
+
+    def _show_event(self, kind: str, text: str) -> None:
+        if self.tray is not None and self.tray.isVisible():
+            icon = QSystemTrayIcon.MessageIcon.Warning if kind in ("error", "fallback") else \
+                QSystemTrayIcon.MessageIcon.Information
+            self.tray.showMessage(APP_NAME, text, icon, 8000)
+        elif kind == "error":
+            QMessageBox.warning(self.window, APP_NAME, text)
+        elif self.window is not None:
+            QApplication.alert(self.window)  # the window shows the message itself
 
     def show_window(self) -> None:
         if self.window is not None:
@@ -130,11 +165,12 @@ def run_gui(minimized: bool = False) -> int:
     try:
         controller = runner.call(service.start(show=show_from_ipc), timeout=30)
     except ipc.AlreadyRunning:
-        log.info("Already running; asking it to show its window")
-        try:
-            runner.call(ipc.send({"cmd": "show"}, timeout=5), timeout=10)
-        except Exception:  # noqa: BLE001
-            pass
+        if not minimized:  # a login start shouldn't pop up the running copy's window
+            log.info("Already running; asking it to show its window")
+            try:
+                runner.call(ipc.send({"cmd": "show"}, timeout=5), timeout=10)
+            except Exception:  # noqa: BLE001
+                pass
         runner.stop()
         return 0
     except Exception as e:  # noqa: BLE001
@@ -143,6 +179,7 @@ def run_gui(minimized: bool = False) -> int:
         return 1
 
     ctx = AppContext(app, runner, service, controller)
+    ctx.minimized = minimized
     ctx_holder.append(ctx)
 
     from nudge.ui.window import MainWindow  # noqa: PLC0415
@@ -150,18 +187,18 @@ def run_gui(minimized: bool = False) -> int:
     ctx.window = MainWindow(ctx)
     ctx.show_requested.connect(ctx.show_window)
 
-    if ctx.tray_available:
-        from nudge.ui.tray import Tray  # noqa: PLC0415
+    ctx.ensure_tray()
+    if ctx.tray is None or not minimized:
+        ctx.window.show()  # without a tray the window is the only way to control Nudge
+    if ctx.tray is None:
+        # At login Nudge may start before the panel: keep looking for a tray.
+        tray_poll = QTimer(ctx)
+        tray_poll.timeout.connect(ctx.ensure_tray)
+        tray_poll.timeout.connect(lambda: ctx.tray is not None and tray_poll.stop())
+        tray_poll.start(3000)
 
-        ctx.tray = Tray(ctx)
-        app.setQuitOnLastWindowClosed(False)
-        if not minimized:
-            ctx.window.show()
-    else:
-        ctx.window.show()  # no tray: the window is the only way to control Nudge
-
-    ctx.event.connect(lambda kind, text: _show_event(ctx, kind, text))
     app.aboutToQuit.connect(ctx.shutdown)  # logout, window manager close, etc.
+    runner.submit(service.auto_enable())  # after the UI listens, so its messages show
 
     # Let Python see SIGINT/SIGTERM while Qt's loop runs.
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -172,13 +209,3 @@ def run_gui(minimized: bool = False) -> int:
 
     return app.exec()
 
-
-def _show_event(ctx: AppContext, kind: str, text: str) -> None:
-    if ctx.tray is not None and ctx.tray.isVisible():
-        icon = QSystemTrayIcon.MessageIcon.Warning if kind in ("error", "fallback") else \
-            QSystemTrayIcon.MessageIcon.Information
-        ctx.tray.showMessage(APP_NAME, text, icon, 8000)
-    elif kind == "error":
-        QMessageBox.warning(ctx.window, APP_NAME, text)
-    else:
-        QApplication.alert(ctx.window)  # the window shows the message itself

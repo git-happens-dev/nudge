@@ -23,6 +23,9 @@ REQUEST_IFACE = "org.freedesktop.portal.Request"
 # Portal Response codes
 RESPONSE_SUCCESS, RESPONSE_CANCELLED, RESPONSE_OTHER = 0, 1, 2
 
+#: Seconds to wait for an ordinary (non-interactive) D-Bus reply.
+CALL_TIMEOUT = 10.0
+
 
 class DBusCallError(BackendError):
     def __init__(self, name: str, text: str) -> None:
@@ -38,21 +41,50 @@ async def call(
     member: str,
     signature: str = "",
     body: list | None = None,
+    timeout: float = CALL_TIMEOUT,
 ) -> list:
-    reply = await bus.call(
-        Message(
-            destination=destination,
-            path=path,
-            interface=interface,
-            member=member,
-            signature=signature,
-            body=body or [],
-        )
-    )
+    """Call a method; raise BackendError on a D-Bus error, timeout or broken bus."""
+    msg = Message(destination=destination, path=path, interface=interface, member=member,
+                  signature=signature, body=body or [])
+    try:
+        reply = await asyncio.wait_for(bus.call(msg), timeout)
+    except TimeoutError:
+        raise BackendError(f"{destination} did not answer {member} within {timeout:g} s") from None
+    except BackendError:
+        raise
+    except Exception as e:  # noqa: BLE001 - dbus-next raises plain exceptions on a dead bus
+        raise BackendError(f"D-Bus call {member} failed: {e}") from e
+    if reply is None:
+        raise BackendError(f"no reply to {member}")
     if reply.message_type == MessageType.ERROR:
         text = reply.body[0] if reply.body and isinstance(reply.body[0], str) else ""
         raise DBusCallError(reply.error_name or "unknown error", text)
     return reply.body
+
+
+async def connect(bus_type=None, timeout: float = CALL_TIMEOUT, **kwargs) -> MessageBus:
+    """Connect to the session bus (or bus_type), raising BackendError on failure."""
+    from dbus_next import BusType
+
+    try:
+        bus = MessageBus(bus_type=bus_type or BusType.SESSION, **kwargs)
+        return await asyncio.wait_for(bus.connect(), timeout)
+    except TimeoutError:
+        raise BackendError("timed out connecting to D-Bus") from None
+    except Exception as e:  # noqa: BLE001
+        raise BackendError(f"cannot connect to D-Bus: {e}") from e
+
+
+async def name_owner(bus: MessageBus, name: str) -> str | None:
+    """Unique name owning `name`, or None if nobody does."""
+    try:
+        body = await call(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                          "GetNameOwner", "s", [name])
+    except DBusCallError as e:
+        if e.name == "org.freedesktop.DBus.Error.NameHasNoOwner":
+            return None
+        raise
+    return str(body[0])
 
 
 async def get_property(bus: MessageBus, destination: str, path: str, interface: str, name: str) -> Any:
@@ -124,12 +156,14 @@ async def portal_request(
     signature: str,
     args: list,
     options: dict[str, Variant] | None = None,
-    timeout: float | None = None,
+    timeout: float | None = 60.0,
 ) -> tuple[int, dict]:
     """Call a portal method that answers through a Request object.
 
     signature/args describe the arguments *before* the trailing a{sv} options,
     which this function appends (with a handle_token). Returns (response, results).
+    timeout bounds the wait for the Response; pass None for steps that wait on
+    the user (cancel the calling task to give up on those).
     """
     token = new_token()
     sender = bus.unique_name.lstrip(":").replace(".", "_")
@@ -153,7 +187,7 @@ async def portal_request(
             await watch.close()
             watch = await SignalWatch(bus, handle, REQUEST_IFACE, "Response", on_response).open()
         return await asyncio.wait_for(future, timeout)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         raise BackendError(f"{member}: the portal did not answer in time") from None
     finally:
         await watch.close()

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QAction, QActionGroup
-from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from nudge import APP_NAME
 from nudge.core.controller import Mode, Status
@@ -46,6 +47,14 @@ class Tray(QSystemTrayIcon):
         menu.addSeparator()
         menu.addAction("Quit").triggered.connect(ctx.quit)
 
+        # Windows reports a double-click as a click followed by a double-click:
+        # wait out the double-click interval before toggling, so a double-click
+        # only opens the window.
+        self._click = QTimer(self)
+        self._click.setSingleShot(True)
+        self._click.setInterval(QApplication.doubleClickInterval())
+        self._click.timeout.connect(ctx.toggle)
+
         menu.aboutToShow.connect(lambda: self.update_status(ctx.status))
         self.setContextMenu(menu)
         self.activated.connect(self._on_activated)
@@ -55,8 +64,9 @@ class Tray(QSystemTrayIcon):
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:  # left click
-            self.ctx.toggle()
+            self._click.start()
         elif reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+            self._click.stop()
             self.ctx.show_window()
 
     def update_status(self, st: Status) -> None:

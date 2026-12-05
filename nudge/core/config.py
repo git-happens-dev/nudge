@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import sys
 from dataclasses import asdict, dataclass, field, fields
@@ -31,10 +32,26 @@ class Settings:
     portal_restore_token: str | None = None
 
     def validate(self) -> None:
-        self.nudge_interval = max(5, int(self.nudge_interval))
-        self.idle_threshold = max(5, int(self.idle_threshold))
+        """Repair wrong types and out-of-range values (the file is hand-editable)."""
+        d = Settings()
+        self.nudge_interval = _clamp_int(self.nudge_interval, d.nudge_interval, 5, 86400)
+        self.idle_threshold = _clamp_int(self.idle_threshold, d.idle_threshold, 5, 86400)
+        for name in ("only_when_idle", "start_on_login", "start_enabled"):
+            if not isinstance(getattr(self, name), bool):
+                setattr(self, name, getattr(d, name))
         if self.last_mode not in ("awake", "active"):
-            self.last_mode = "active"
+            self.last_mode = d.last_mode
+        if not (self.portal_restore_token is None or isinstance(self.portal_restore_token, str)):
+            self.portal_restore_token = None
+        if not isinstance(self.schedule, Schedule):
+            self.schedule = Schedule()
+        self.schedule.validate()
+
+
+def _clamp_int(value, default: int, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return default
+    return int(min(hi, max(lo, value)))
 
 
 def config_dir() -> Path:
@@ -50,6 +67,8 @@ def config_path() -> Path:
 
 
 def from_dict(data: dict) -> Settings:
+    if not isinstance(data, dict):
+        raise ValueError("the settings file does not contain a JSON object")
     known = {f.name for f in fields(Settings)}
     values = {k: v for k, v in data.items() if k in known}
     sched = values.pop("schedule", None)
@@ -67,7 +86,7 @@ def load(path: Path | None = None) -> Settings:
         return from_dict(json.loads(path.read_text(encoding="utf-8")))
     except FileNotFoundError:
         return Settings()
-    except (OSError, ValueError, TypeError) as e:
+    except Exception as e:  # noqa: BLE001 - a broken file must never stop Nudge from starting
         log.warning("Ignoring unreadable config %s: %s", path, e)
         return Settings()
 
@@ -76,5 +95,14 @@ def save(settings: Settings, path: Path | None = None) -> None:
     path = path or config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(settings), indent=2), encoding="utf-8")
+    data = json.dumps(asdict(settings), indent=2).encode("utf-8")
+    # 0600: the file holds the RemoteDesktop restore token.
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
     os.replace(tmp, path)
+    if sys.platform != "win32":
+        os.chmod(path, 0o600)

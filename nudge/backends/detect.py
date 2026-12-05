@@ -79,35 +79,37 @@ async def _detect_linux(restore_token, on_restore_token) -> Backends:
     notes = [f"Session: {session}", f"Desktop: {desktop or 'unknown'}"]
     notes.append("Running inside Flatpak" if lp.in_flatpak() else "Not sandboxed")
 
-    try:
-        from dbus_next.aio import MessageBus  # noqa: PLC0415
+    from nudge.backends.base import BackendError  # noqa: PLC0415
+    from nudge.backends.dbus_util import connect  # noqa: PLC0415
 
-        bus = await MessageBus().connect()
-    except Exception as e:  # noqa: BLE001
+    try:
+        bus = await connect()
+    except BackendError as e:
         log.error("No session D-Bus: %s", e)
         bus = None
         notes.append(f"Session D-Bus unavailable: {e}")
 
-    x11_only = (lx.XTestPointer().name, "skipped: Wayland session (XTest would only reach XWayland apps)")
-    x11_idle_skip = (lx.XScreenSaverIdleMonitor().name, "skipped: Wayland session")
-    no_x = ("X11", "no X11 display ($DISPLAY not set)")
-
+    x11_session = has_x and not wayland
+    inhibitors: list = []
+    pointers: list = []
+    idles: list = []
     if bus is not None:
-        inhibitors: list = [lp.PortalInhibitor(bus), lp.GnomeSessionInhibitor(bus), lp.ScreenSaverInhibitor(bus)]
-        pointers: list = [lp.PortalPointer(bus, restore_token, on_restore_token)]
-        idles: list = [lp.MutterIdleMonitor(bus), lp.ScreenSaverIdleMonitor(bus, desktop)]
-    else:
-        inhibitors, pointers, idles = [], [], []
+        inhibitors += [lp.PortalInhibitor(bus), lp.GnomeSessionInhibitor(bus), lp.ScreenSaverInhibitor(bus)]
+        idles += [lp.MutterIdleMonitor(bus), lp.ScreenSaverIdleMonitor(bus, desktop, wayland)]
 
-    if wayland:
-        pointers.append(x11_only)
-        idles.append(x11_idle_skip)
-    elif has_x:
+    if x11_session:
+        # X11 needs no permission for XTest, so prefer it over the portal's dialog.
         pointers.append(lx.XTestPointer())
+        inhibitors.append(lx.X11Inhibitor(lp.LogindInhibitor()))
         idles.append(lx.XScreenSaverIdleMonitor())
-    else:
-        pointers.append(no_x)
-        idles.append(no_x)
+    if bus is not None:
+        pointers.append(lp.PortalPointer(bus, restore_token, on_restore_token))
+    if wayland:
+        pointers.append((lx.XTestPointer.name, "skipped: Wayland session (XTest would only reach XWayland apps)"))
+        idles.append((lx.XScreenSaverIdleMonitor.name, "skipped: Wayland session"))
+    elif not has_x:
+        pointers.append(("X11", "no X11 display ($DISPLAY not set)"))
+    inhibitors.append(lp.LogindInhibitor())  # blocks suspend at least (sway, ...)
 
     inh, r1 = await choose(ROLE_AWAKE, inhibitors)
     ptr, r2 = await choose(ROLE_ACTIVE, pointers)

@@ -1,8 +1,9 @@
 # Build and install for the current user:
+#   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 #   flatpak install --user flathub org.kde.Sdk//6.11 io.qt.PySide.BaseApp//6.11
-#   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.nudge.Nudge.yml
-#   flatpak run io.github.nudge.Nudge
-id: io.github.nudge.Nudge
+#   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.git_happens_dev.nudge.yml
+#   flatpak run io.github.git_happens_dev.nudge
+id: io.github.git_happens_dev.nudge
 runtime: org.kde.Platform
 runtime-version: '6.11'
 sdk: org.kde.Sdk
@@ -21,9 +22,8 @@ finish-args:
   # Fallback inhibitors when the Inhibit portal is missing.
   - --talk-name=org.gnome.SessionManager
   - --talk-name=org.freedesktop.ScreenSaver
-  # Single instance + `nudge on|off|status` from outside the sandbox.
-  - --own-name=io.github.nudge.Nudge
-  # Portals (Inhibit, RemoteDesktop, Background) need no permission here.
+  # Portals (Inhibit, RemoteDesktop, Background) need no permission here, and the
+  # app may own its own ID on the session bus (single instance + `nudge` CLI).
 build-options:
   env:
     BASEAPP_REMOVE_WEBENGINE: '1'
@@ -62,3 +62,5 @@ modules:
           - .venv
           - build-dir
           - .flatpak-builder
+          - .git
+          - docs

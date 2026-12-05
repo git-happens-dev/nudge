@@ -1,14 +1,20 @@
 """The state machine: Off / Keep awake / Keep awake + Stay active.
 
 The controller is UI-independent and runs on one asyncio loop. Call tick()
-periodically (run() does that); everything time-based (timers, schedule, nudges)
-is decided in tick() from the injected clock, so tests can drive it step by step.
+periodically (run() does that); everything time-based (timers, schedule, nudges,
+inhibit health checks) is decided in tick() from the injected clock, so tests
+can drive it step by step.
+
+Starting the pointer session can wait on a permission dialog for as long as the
+user leaves it open, so it runs as a separate task outside the lock: Off, timers,
+the schedule and Quit keep working meanwhile and cancel it.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -19,6 +25,8 @@ from nudge.backends.base import Backends, BackendError, PermissionDenied
 from nudge.core.config import Settings
 
 log = logging.getLogger(__name__)
+
+WAITING_FOR_PERMISSION = "Waiting for permission to move the pointer…"
 
 
 class Mode(str, Enum):
@@ -66,6 +74,10 @@ EventListener = Callable[[str, str], None]  # (kind, text)
 class Controller:
     #: Seconds to wait before retrying a failed inhibit.
     INHIBIT_RETRY = 30.0
+    #: Seconds between checks that the inhibit still exists.
+    INHIBIT_CHECK = 30.0
+    #: Longest accepted timer.
+    MAX_DURATION = 7 * 24 * 3600.0
 
     def __init__(
         self,
@@ -86,12 +98,17 @@ class Controller:
         self._until: float | None = None
         self._inhibiting = False
         self._inhibit_retry_at = 0.0
+        self._inhibit_checked_at = 0.0
+        self._inhibit_error: str | None = None
         self._paused: str | None = None
         self._message: str | None = None
         self._last_nudge: float | None = None
         self._next_nudge = 0.0
         self._nudges = 0
         self._pointer_blocked: str | None = None
+        self._pointer_running = False  # we started it and haven't stopped it
+        self._start_task: asyncio.Task | None = None
+        self._closed = False
         self._last_status: Status | None = None
 
     # ----------------------------------------------------------------- listeners
@@ -107,7 +124,10 @@ class Controller:
 
     def _emit(self, kind: str, text: str) -> None:
         for fn in self._event_listeners:
-            fn(kind, text)
+            try:
+                fn(kind, text)
+            except Exception:  # noqa: BLE001
+                log.exception("event listener failed")
 
     def _notify(self) -> None:
         st = self.status
@@ -130,7 +150,7 @@ class Controller:
             inhibiting=self._inhibiting,
             pointer_session=bool(b.pointer and b.pointer.started),
             paused=self._paused,
-            message=self._message,
+            message=self._message or self._inhibit_error,
             last_nudge=self._last_nudge,
             nudges=self._nudges,
             can_stay_active=b.pointer is not None,
@@ -140,35 +160,63 @@ class Controller:
     # ------------------------------------------------------------------ commands
 
     async def set_mode(self, mode: Mode | str, duration: float | None = None) -> Status:
-        """Switch mode. duration (seconds) turns Nudge off again after that long."""
+        """Switch mode. duration (seconds) turns Nudge off again after that long.
+
+        Returns without waiting for a permission dialog; the status then says
+        it is waiting.
+        """
         mode = Mode(mode)
+        if duration is not None:
+            duration = float(duration)
+            if not math.isfinite(duration) or duration < 0 or duration > self.MAX_DURATION:
+                raise ValueError("duration must be between 0 and 7 days")
         async with self._lock:
-            self._mode = mode
-            self._until = self._clock() + duration if (duration and mode != Mode.OFF) else None
-            self._message = None
-            if mode == Mode.ACTIVE:
-                self._pointer_blocked = None  # an explicit choice is worth another try
-            if mode != Mode.OFF and self.settings.last_mode != mode.value:
-                self.settings.last_mode = mode.value
-                self._save(self.settings)
-            await self._apply()
+            if not self._closed:
+                self._set_mode(mode, duration)
+                await self._apply()
         return self.status
 
     async def toggle(self) -> Status:
-        if self._mode == Mode.OFF:
-            return await self.set_mode(Mode(self.settings.last_mode))
-        return await self.set_mode(Mode.OFF)
+        async with self._lock:
+            if not self._closed:
+                mode = Mode.OFF if self._mode != Mode.OFF else Mode(self.settings.last_mode)
+                self._set_mode(mode, None)
+                await self._apply()
+        return self.status
+
+    def _set_mode(self, mode: Mode, duration: float | None) -> None:
+        self._mode = mode
+        self._until = self._clock() + duration if (duration and mode != Mode.OFF) else None
+        self._message = None
+        self._inhibit_retry_at = 0.0  # a fresh request deserves a fresh try
+        if mode == Mode.ACTIVE:
+            self._pointer_blocked = None  # an explicit choice is worth another try
+        if mode != Mode.OFF and self.settings.last_mode != mode.value:
+            self.settings.last_mode = mode.value
+            self._save(self.settings)
 
     async def apply_settings(self, settings: Settings) -> None:
         async with self._lock:
-            # Keep values that only the controller/backends update.
-            settings = replace(settings, portal_restore_token=self.settings.portal_restore_token)
+            # Keep values that only the controller and backends change.
+            settings = replace(
+                settings,
+                portal_restore_token=self.settings.portal_restore_token,
+                last_mode=self.settings.last_mode,
+            )
             settings.validate()
             self.settings = settings
             if self._last_nudge is not None:
                 self._next_nudge = min(self._next_nudge, self._last_nudge + settings.nudge_interval)
             self._save(settings)
-            await self._apply()
+            if not self._closed:
+                await self._apply()
+
+    async def update_settings(self, **changes) -> None:
+        """Change a few settings fields (e.g. undo a start_on_login that failed)."""
+        async with self._lock:
+            self.settings = replace(self.settings, **changes)
+            self.settings.validate()
+            self._save(self.settings)
 
     def store_restore_token(self, token: str | None) -> None:
         """Called by the RemoteDesktop backend when the portal hands out a token."""
@@ -178,7 +226,8 @@ class Controller:
 
     async def tick(self) -> None:
         async with self._lock:
-            await self._apply()
+            if not self._closed:
+                await self._apply()
 
     async def run(self, period: float = 1.0) -> None:
         while True:
@@ -188,8 +237,18 @@ class Controller:
                 log.exception("tick failed")
             await asyncio.sleep(period)
 
+    async def wait_for_pointer(self) -> None:
+        """Wait until a pending permission request is answered (for tests and the CLI)."""
+        task = self._start_task
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
+
     async def shutdown(self) -> None:
-        """Release the inhibitor and the pointer session. Safe to call twice."""
+        """Release the inhibitor and the pointer session. Safe to call twice.
+
+        After this, commands are ignored, so a late IPC call can't re-inhibit.
+        """
+        self._closed = True
         async with self._lock:
             await self._stop_pointer()
             await self._release_inhibit()
@@ -202,7 +261,11 @@ class Controller:
         target = self._mode
         if target == Mode.OFF:
             return target
-        if not self.settings.schedule.allows(datetime.fromtimestamp(now)):
+        try:
+            allowed = self.settings.schedule.allows(datetime.fromtimestamp(now))
+        except (ValueError, TypeError, OverflowError):
+            allowed = True  # a broken schedule must not break keep-awake
+        if not allowed:
             return Mode.OFF
         if target == Mode.ACTIVE and (self.backends.pointer is None or self._pointer_blocked):
             return Mode.AWAKE
@@ -235,22 +298,42 @@ class Controller:
 
     async def _ensure_inhibit(self, now: float) -> None:
         inh = self.backends.inhibitor
-        if self._inhibiting:
-            return
         if inh is None:
-            self._message = self._message or "No way to keep this system awake was found (see Diagnostics)."
+            self._inhibit_error = "No way to keep this system awake was found (see Diagnostics)."
             return
+        if self._inhibiting:
+            try:
+                await inh.refresh()
+            except BackendError as e:
+                log.warning("inhibit refresh failed: %s", e)
+            if now - self._inhibit_checked_at < self.INHIBIT_CHECK:
+                return
+            self._inhibit_checked_at = now
+            try:
+                held = await inh.is_held()
+            except BackendError as e:
+                log.debug("could not check the inhibit, assuming it holds: %s", e)
+                held = True
+            if held:
+                return
+            log.warning("the inhibit was lost; taking it again")
+            self._inhibiting = False
+            self._inhibit_retry_at = 0.0
         if now < self._inhibit_retry_at:
             return
         try:
             await inh.inhibit("Nudge is keeping the computer awake")
-            self._inhibiting = True
         except BackendError as e:
             log.warning("inhibit failed: %s", e)
-            self._message = f"Could not keep the computer awake: {e}"
+            self._inhibit_error = f"Could not keep the computer awake: {e}"
             self._inhibit_retry_at = now + self.INHIBIT_RETRY
+            return
+        self._inhibiting = True
+        self._inhibit_error = None
+        self._inhibit_checked_at = now
 
     async def _release_inhibit(self) -> None:
+        self._inhibit_error = None
         if not self._inhibiting or self.backends.inhibitor is None:
             self._inhibiting = False
             return
@@ -264,20 +347,19 @@ class Controller:
         ptr = self.backends.pointer
         assert ptr is not None  # _effective() only returns ACTIVE with a pointer
 
+        if self._pointer_running and not ptr.started:
+            # The desktop ended the session (e.g. "Stop" in its indicator).
+            # Respect that instead of starting a new one.
+            reason = ptr.closed_reason or "the session ended"
+            await self._stop_pointer()
+            self._fall_back(f"Stay active was stopped outside Nudge ({reason}). Keeping awake only.")
+            return
+
         if not ptr.started:
-            self._message = "Waiting for permission to move the pointer…"
-            self._notify()
-            try:
-                await ptr.start()
-            except PermissionDenied as e:
-                self._fall_back(f"Stay active was not allowed ({e}). Keeping awake only.")
-                return
-            except BackendError as e:
-                self._fall_back(f"Stay active is unavailable: {e}. Keeping awake only.")
-                return
-            self._message = None
-            now = self._clock()
-            self._next_nudge = now + self.settings.nudge_interval
+            if self._start_task is None:
+                self._message = WAITING_FOR_PERMISSION
+                self._start_task = asyncio.create_task(self._start_pointer(), name="pointer-start")
+            return
 
         if now < self._next_nudge:
             return
@@ -304,10 +386,40 @@ class Controller:
         self._nudges += 1
         self._next_nudge = now + s.nudge_interval
 
+    async def _start_pointer(self) -> None:
+        """Runs as a task, outside the lock: start() may wait on the user."""
+        ptr = self.backends.pointer
+        assert ptr is not None
+        error: str | None = None
+        try:
+            try:
+                await ptr.start()
+            except PermissionDenied as e:
+                error = f"Stay active was not allowed ({e}). Keeping awake only."
+            except BackendError as e:
+                error = f"Stay active is unavailable: {e}. Keeping awake only."
+            async with self._lock:
+                self._start_task = None
+                if self._message == WAITING_FOR_PERMISSION:
+                    self._message = None
+                if error:
+                    self._fall_back(error)
+                elif self._closed or self._effective(self._clock()) != Mode.ACTIVE:
+                    await ptr.stop()  # the user moved on while the dialog was open
+                else:
+                    self._pointer_running = True
+                    self._next_nudge = self._clock() + self.settings.nudge_interval
+                self._notify()
+        except asyncio.CancelledError:
+            if ptr.started:
+                await ptr.stop()
+            raise
+
     def _fall_back(self, message: str) -> None:
         """Drop from Stay active to Keep awake and tell the user why."""
         log.info(message)
         self._pointer_blocked = message
+        self._pointer_running = False
         self._mode = Mode.AWAKE
         self._message = message
         if self.settings.last_mode != Mode.AWAKE.value:
@@ -316,6 +428,13 @@ class Controller:
         self._emit("fallback", message)
 
     async def _stop_pointer(self) -> None:
+        task, self._start_task = self._start_task, None
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            if self._message == WAITING_FOR_PERMISSION:
+                self._message = None
+        self._pointer_running = False
         ptr = self.backends.pointer
         if ptr is not None and ptr.started:
             try:

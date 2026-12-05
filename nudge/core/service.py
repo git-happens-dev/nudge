@@ -43,24 +43,29 @@ class Service:
         backends = await detect(self.settings.portal_restore_token, self._store_token)
         self.controller = Controller(backends, self.settings, save_settings=_save)
         self._task = asyncio.create_task(self.controller.run(), name="controller")
-        if self.settings.start_enabled:
-            # Not awaited: Stay active may sit on a permission dialog.
-            asyncio.create_task(self.controller.set_mode(Mode(self.settings.last_mode)))
         return self.controller
+
+    async def auto_enable(self) -> None:
+        """Apply "Turn on when Nudge starts". Call after the UI has subscribed,
+        so it sees any fallback message this produces."""
+        if self.controller is not None and self.settings.start_enabled:
+            await self.controller.set_mode(Mode(self.settings.last_mode))
 
     def _store_token(self, token: str | None) -> None:
         if self.controller is not None:
             self.controller.store_restore_token(token)
 
     async def stop(self) -> None:
+        # Stop taking commands first, so nothing can re-inhibit during shutdown.
+        if self.server is not None:
+            await self.server.stop()
+            self.server = None
         if self._task is not None:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
             self._task = None
         if self.controller is not None:
             await self.controller.shutdown()
-        if self.server is not None:
-            await self.server.stop()
 
 
 def _save(settings: Settings) -> None:

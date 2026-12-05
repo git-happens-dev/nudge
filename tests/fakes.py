@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from nudge.backends.base import (
     BackendError,
     IdleInhibitor,
@@ -30,6 +32,17 @@ class FakeInhibitor(IdleInhibitor):
         self.active = False
         self.fail = fail
         self.calls: list[str] = []
+        self.refreshes = 0
+
+    def lose(self) -> None:
+        """Simulate the service holding the inhibit restarting."""
+        self.active = False
+
+    async def is_held(self) -> bool:
+        return self.active
+
+    async def refresh(self) -> None:
+        self.refreshes += 1
 
     async def probe(self) -> Probe:
         return Probe(True, "fake")
@@ -50,9 +63,11 @@ class FakePointer(PointerMover):
     name = "fake pointer"
     nudge_gap = 0
 
-    def __init__(self, deny: bool = False, fail_on_move: bool = False) -> None:
+    def __init__(self, deny: bool = False, fail_on_move: bool = False, dialog: bool = False) -> None:
         self.deny = deny
         self.fail_on_move = fail_on_move
+        #: If set, start() waits like an unanswered permission dialog until answer().
+        self.dialog = asyncio.Event() if dialog else None
         self._started = False
         self.moves: list[tuple[float, float]] = []
         self.starts = 0
@@ -69,6 +84,8 @@ class FakePointer(PointerMover):
         if self._started:
             return
         self.starts += 1
+        if self.dialog is not None:
+            await self.dialog.wait()
         if self.deny:
             raise PermissionDenied("denied in test")
         self._started = True
@@ -84,6 +101,16 @@ class FakePointer(PointerMover):
         if self._started:
             self.stops += 1
         self._started = False
+
+    def answer(self, allow: bool = True) -> None:
+        self.deny = not allow
+        assert self.dialog is not None
+        self.dialog.set()
+
+    def close_externally(self) -> None:
+        """Simulate the user pressing "Stop" in the desktop's indicator."""
+        self._started = False
+        self.closed_reason = "stopped from the indicator"
 
     @property
     def nudge_count(self) -> int:

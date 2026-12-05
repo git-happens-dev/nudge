@@ -5,7 +5,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 data=${XDG_DATA_HOME:-$HOME/.local/share}
-install -Dm644 "$here/io.github.nudge.Nudge.desktop" "$data/applications/io.github.nudge.Nudge.desktop"
-install -Dm644 "$root/nudge/resources/icons/nudge.svg" "$data/icons/hicolor/scalable/apps/io.github.nudge.Nudge.svg"
+install -Dm644 "$here/io.github.git_happens_dev.nudge.desktop" "$data/applications/io.github.git_happens_dev.nudge.desktop"
+install -Dm644 "$root/nudge/resources/icons/nudge.svg" "$data/icons/hicolor/scalable/apps/io.github.git_happens_dev.nudge.svg"
 command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" || true
 echo "Installed Nudge desktop entry to $data"

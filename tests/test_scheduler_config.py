@@ -57,7 +57,7 @@ def test_overnight_range_belongs_to_start_day():
 
 def test_config_roundtrip(tmp_path):
     p = tmp_path / "c.json"
-    s = Settings(nudge_interval=90, schedule=Schedule(enabled=True, days=[1], start="8:00"))
+    s = Settings(nudge_interval=90, schedule=Schedule(enabled=True, days=[1], start="08:00"))
     config.save(s, p)
     assert config.load(p) == s
 
@@ -88,3 +88,28 @@ def test_stay_active_help_uses_settings():
     assert "idle" not in stay_active_help(Settings(), False)  # no idle monitor on this desktop
     assert "idle for 90 s," in stay_active_help(Settings(idle_threshold=90), True)  # not rounded
     assert "idle for 2 minutes," in stay_active_help(Settings(idle_threshold=120), True)
+
+
+@pytest.mark.parametrize("content", ["[]", "null", '"text"', "1e999", '{"nudge_interval": 1e999}',
+                                     '{"nudge_interval": "fast", "only_when_idle": "yes"}',
+                                     '{"schedule": "always"}', '{"schedule": {"days": "weekdays"}}'])
+def test_config_never_crashes_on_bad_content(tmp_path, content):
+    p = tmp_path / "c.json"
+    p.write_text(content)
+    s = config.load(p)
+    assert isinstance(s, Settings) and 5 <= s.nudge_interval <= 86400
+    assert isinstance(s.only_when_idle, bool)
+    s.schedule.allows(datetime(2026, 12, 7, 12, 0))  # must not raise
+
+
+def test_config_repairs_schedule(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text('{"schedule": {"enabled": true, "days": [7, 1, 1, -1, true, "Mon"], "start": "9am", "end": "8:5"}}')
+    sched = config.load(p).schedule
+    assert sched.days == [1] and sched.start == "09:00" and sched.end == "17:30"
+
+
+def test_config_file_is_private(tmp_path):
+    p = tmp_path / "c.json"
+    config.save(Settings(portal_restore_token="secret"), p)
+    assert (p.stat().st_mode & 0o777) == 0o600

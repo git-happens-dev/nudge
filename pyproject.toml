@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "nudge"
+name = "nudge-awake"  # "nudge" is taken on PyPI; the command and import name stay `nudge`
 version = "0.1.0"
 description = "Keep your computer awake and your chat status active, on Wayland, X11 and Windows."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
 dependencies = [
     "PySide6>=6.6",
     "dbus-next>=0.2.3; sys_platform == 'linux'",
@@ -20,6 +20,14 @@ dev = ["pytest>=8", "pytest-asyncio>=0.23"]
 
 [project.scripts]
 nudge = "nudge.cli:main"
+
+[project.gui-scripts]
+# Starts the app without a console window on Windows (used for start on login).
+nudge-gui = "nudge.cli:gui_main"
+
+[project.urls]
+Homepage = "https://github.com/git-happens-dev/nudge"
+Issues = "https://github.com/git-happens-dev/nudge/issues"
 
 [tool.setuptools.packages.find]
 include = ["nudge*"]

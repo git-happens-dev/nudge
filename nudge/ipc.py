@@ -14,7 +14,9 @@ and get back {"ok": true, "status": {...}} or {"ok": false, "error": "..."}.
 
 import asyncio
 import getpass
+import hashlib
 import json
+import os
 import logging
 import sys
 import threading
@@ -26,7 +28,23 @@ log = logging.getLogger(__name__)
 
 OBJECT_PATH = "/" + APP_ID.replace(".", "/")
 INTERFACE = APP_ID
-PIPE_NAME = r"\\.\pipe\Nudge-" + "".join(c for c in getpass.getuser() if c.isalnum())
+
+
+def pipe_name() -> str:
+    """Per-user, per-session pipe name (Windows named pipes are machine-wide)."""
+    try:
+        user = getpass.getuser()
+    except Exception:  # noqa: BLE001 - no passwd entry / no USERNAME
+        user = os.environ.get("USERNAME") or str(os.getpid())
+    session = 0
+    if sys.platform == "win32":
+        import ctypes  # noqa: PLC0415
+
+        sid = ctypes.c_ulong()
+        if ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(sid)):
+            session = sid.value
+    digest = hashlib.sha256(f"{user}\0{session}".encode()).hexdigest()[:20]
+    return rf"\\.\pipe\Nudge-{digest}"
 
 Handler = Callable[[dict], Awaitable[dict]]
 
@@ -81,10 +99,11 @@ class DBusServer:
     async def start(self) -> None:
         """Claim the name. Raises AlreadyRunning if another instance has it."""
         from dbus_next import NameFlag, RequestNameReply
-        from dbus_next.aio import MessageBus
 
-        self.bus = await MessageBus().connect()
-        reply = await self.bus.request_name(APP_ID, NameFlag.DO_NOT_QUEUE)
+        from nudge.backends.dbus_util import connect
+
+        self.bus = await connect()
+        reply = await asyncio.wait_for(self.bus.request_name(APP_ID, NameFlag.DO_NOT_QUEUE), 10)
         if reply not in (RequestNameReply.PRIMARY_OWNER, RequestNameReply.ALREADY_OWNER):
             self.bus.disconnect()
             self.bus = None
@@ -99,16 +118,21 @@ class DBusServer:
 
 async def _dbus_send(cmd: dict, timeout: float) -> dict:
     from dbus_next import Message, MessageType
-    from dbus_next.aio import MessageBus
+
+    from nudge.backends.base import BackendError
+    from nudge.backends.dbus_util import connect
 
     try:
-        bus = await MessageBus().connect()
-    except Exception as e:  # noqa: BLE001
+        bus = await connect(timeout=5)
+    except BackendError as e:
         raise NotRunning(f"no session D-Bus: {e}") from e
     try:
         msg = Message(destination=APP_ID, path=OBJECT_PATH, interface=INTERFACE,
                       member="Command", signature="s", body=[json.dumps(cmd)])
-        reply = await asyncio.wait_for(bus.call(msg), timeout)
+        try:
+            reply = await asyncio.wait_for(bus.call(msg), timeout)
+        except TimeoutError:
+            raise RuntimeError(f"Nudge did not answer within {timeout:g} s") from None
         if reply.message_type == MessageType.ERROR:
             if reply.error_name in ("org.freedesktop.DBus.Error.ServiceUnknown",
                                     "org.freedesktop.DBus.Error.NameHasNoOwner"):
@@ -139,9 +163,14 @@ class PipeServer:
         except NotRunning:
             pass
         else:
-            raise AlreadyRunning(PIPE_NAME)
+            raise AlreadyRunning("pipe")
         self._loop = asyncio.get_running_loop()
-        self._listener = Listener(PIPE_NAME, family="AF_PIPE")
+        try:
+            # The first pipe instance is created exclusively, so a copy started at
+            # the same moment gets "access denied" here: that means it's running.
+            self._listener = Listener(pipe_name(), family="AF_PIPE")
+        except PermissionError:
+            raise AlreadyRunning("pipe") from None
         self._thread = threading.Thread(target=self._serve, name="nudge-pipe", daemon=True)
         self._thread.start()
 
@@ -169,7 +198,7 @@ def _pipe_send_sync(cmd: dict, timeout: float) -> dict:
     from multiprocessing.connection import Client
 
     try:
-        conn = Client(PIPE_NAME, family="AF_PIPE")
+        conn = Client(pipe_name(), family="AF_PIPE")
     except (FileNotFoundError, OSError) as e:
         raise NotRunning("Nudge is not running") from e
     with conn:
@@ -186,12 +215,9 @@ def make_server(handler: Handler):
     return PipeServer(handler) if sys.platform == "win32" else DBusServer(handler)
 
 
-async def send(cmd: dict, timeout: float = 120.0) -> dict:
-    """Send a command to the running instance. Raises NotRunning.
-
-    The timeout is long because turning on Stay active may wait for the user to
-    answer a permission dialog.
-    """
+async def send(cmd: dict, timeout: float = 30.0) -> dict:
+    """Send a command to the running instance. Raises NotRunning, or
+    RuntimeError if it doesn't answer properly."""
     if sys.platform == "win32":
         return await asyncio.to_thread(_pipe_send_sync, cmd, timeout)
     return await _dbus_send(cmd, timeout)
@@ -219,7 +245,7 @@ def make_handler(controller, show: Callable[[], None] | None = None) -> Handler:
             else:
                 return {"ok": False, "error": f"unknown command {name!r}"}
             return {"ok": True, "status": st.to_dict()}
-        except ValueError as e:
+        except (ValueError, TypeError) as e:
             return {"ok": False, "error": str(e)}
 
     return handle

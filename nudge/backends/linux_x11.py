@@ -7,8 +7,9 @@ clients, so detect.py skips them there.
 from __future__ import annotations
 
 import os
+import time
 
-from nudge.backends.base import BackendError, IdleMonitor, PointerMover, Probe
+from nudge.backends.base import BackendError, IdleInhibitor, IdleMonitor, PointerMover, Probe
 
 
 def _open_display():
@@ -20,6 +21,66 @@ def _open_display():
         return display.Display()
     except Exception as e:  # noqa: BLE001 - Xlib raises many types
         raise BackendError(f"cannot open X display {os.environ.get('DISPLAY', '')!r}: {e}") from e
+
+
+class X11Inhibitor(IdleInhibitor):
+    """For X11 sessions without a desktop inhibit service (i3, Openbox, ...).
+
+    Resets the X screen saver every 30 s, like `xset s reset`, which keeps the
+    screen from blanking, locking (xss-lock and friends) or going to DPMS sleep.
+    It changes no X settings, so nothing is left behind if Nudge is killed.
+    logind (if present) additionally blocks automatic suspend.
+    """
+
+    name = "X11 screen saver reset + logind"
+    PERIOD = 30.0
+
+    def __init__(self, logind: IdleInhibitor | None = None) -> None:
+        self._display = None
+        self._logind = logind
+        self._last_reset = 0.0
+
+    async def probe(self) -> Probe:
+        try:
+            _open_display().close()
+        except BackendError as e:
+            return Probe(False, str(e))
+        extra = ""
+        if self._logind is not None and not (await self._logind.probe()).available:
+            self._logind = None
+            extra = " (logind unavailable, so automatic suspend is not blocked)"
+        return Probe(True, f"resets the X screen saver every {self.PERIOD:g} s{extra}")
+
+    async def inhibit(self, reason: str) -> None:
+        if self._display is not None:
+            return
+        self._display = _open_display()
+        self._last_reset = 0.0
+        await self.refresh()
+        if self._logind is not None:
+            try:
+                await self._logind.inhibit(reason)
+            except BackendError:
+                pass  # blanking is still prevented
+
+    async def refresh(self) -> None:
+        if self._display is None or time.monotonic() - self._last_reset < self.PERIOD:
+            return
+        from Xlib import X  # noqa: PLC0415
+
+        try:
+            self._display.force_screen_saver(X.ScreenSaverReset)
+            self._display.sync()
+        except Exception as e:  # noqa: BLE001
+            raise BackendError(f"X screen saver reset failed: {e}") from e
+        self._last_reset = time.monotonic()
+
+    async def uninhibit(self) -> None:
+        d, self._display = self._display, None
+        if d is not None:
+            d.close()
+        if self._logind is not None:
+            await self._logind.uninhibit()
 
 
 class XTestPointer(PointerMover):

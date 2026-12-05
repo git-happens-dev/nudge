@@ -96,13 +96,13 @@ class MainWindow(QWidget):
         self.message.setContentsMargins(8, 6, 8, 6)
         root.addWidget(self.message)
 
-        if not ctx.tray_available:
-            note = QLabel(NO_TRAY_NOTE)
-            note.setWordWrap(True)
-            note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            note.setFrameShape(QFrame.Shape.StyledPanel)
-            note.setContentsMargins(8, 6, 8, 6)
-            root.addWidget(note)
+        self.no_tray_note = QLabel(NO_TRAY_NOTE)
+        self.no_tray_note.setWordWrap(True)
+        self.no_tray_note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.no_tray_note.setFrameShape(QFrame.Shape.StyledPanel)
+        self.no_tray_note.setContentsMargins(8, 6, 8, 6)
+        self.no_tray_note.setVisible(not ctx.tray_available)
+        root.addWidget(self.no_tray_note)
 
         buttons = QHBoxLayout()
         for label, slot in (("Settings…", ctx.open_settings), ("Diagnostics…", ctx.open_diagnostics)):
@@ -123,6 +123,10 @@ class MainWindow(QWidget):
         self._tick.timeout.connect(lambda: self.timer.setText(icons.timer_text(ctx.status)))
         self._tick.start(1000)
         self.update_status(ctx.status)
+
+    def set_tray_available(self, available: bool) -> None:
+        self.no_tray_note.setVisible(not available)
+        self.adjustSize()
 
     def update_settings(self, settings: Settings) -> None:
         text = icons.stay_active_help(settings, self.ctx.status.idle_supported)

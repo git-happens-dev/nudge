@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.git_happens_dev.nudge</id>
+  <name>Nudge</name>
+  <summary>Keep your computer awake and your chat status active</summary>
+  <developer id="io.github.git_happens_dev">
+    <name>git-happens-dev</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      Nudge stops the screen from dimming and locking and the computer from going to sleep,
+      for as long as you need: until you turn it off, for a set time, or during working hours.
+    </p>
+    <p>
+      Optionally it also keeps chat apps showing you as active, by moving the pointer one
+      pixel and back while you're away. The cursor ends where it started.
+    </p>
+    <p>
+      It works on Wayland through the official desktop portals, with no root access and no
+      special setup. It can be controlled from the tray, its window or the command line.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.git_happens_dev.nudge.desktop</launchable>
+  <url type="homepage">https://github.com/git-happens-dev/nudge</url>
+  <url type="bugtracker">https://github.com/git-happens-dev/nudge/issues</url>
+  <url type="vcs-browser">https://github.com/git-happens-dev/nudge</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Choose how Nudge keeps your computer awake</caption>
+      <image>https://raw.githubusercontent.com/git-happens-dev/nudge/main/docs/screenshots/main-window.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Nudge interval, idle detection and working hours</caption>
+      <image>https://raw.githubusercontent.com/git-happens-dev/nudge/main/docs/screenshots/settings.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-05">
+      <description>
+        <p>First release: keep awake, stay active, timers, working hours, tray and command line.</p>
+      </description>
+    </release>
+  </releases>
+</component>

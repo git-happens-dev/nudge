@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QSpinBox,
     QTimeEdit,
     QVBoxLayout,
@@ -89,6 +90,10 @@ class SettingsDialog(QDialog):
         self._settings = s
 
     def accept(self) -> None:
+        if self.sched.isChecked() and not any(cb.isChecked() for cb in self.days):
+            QMessageBox.warning(self, "Nudge Settings",
+                                "Tick at least one day, or untick \"Only between these hours\".")
+            return
         s = self._settings
         s.nudge_interval = self.interval.value()
         s.only_when_idle = self.only_idle.isChecked()

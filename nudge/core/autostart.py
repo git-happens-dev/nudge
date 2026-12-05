@@ -19,6 +19,15 @@ def launch_command() -> list[str]:
     """The command that starts this installation of Nudge, minimized to the tray."""
     if getattr(sys, "frozen", False):  # PyInstaller
         return [sys.executable, "run", "--minimized"]
+    if sys.platform == "win32":
+        # Never the console launcher: its window would open at login, and
+        # closing it would kill Nudge.
+        gui = shutil.which("nudge-gui")
+        if gui:
+            return [gui, "--minimized"]
+        pythonw = Path(sys.executable).with_name("pythonw.exe")
+        if pythonw.exists():
+            return [str(pythonw), "-m", "nudge", "run", "--minimized"]
     exe = shutil.which("nudge")
     if exe:
         return [exe, "run", "--minimized"]
