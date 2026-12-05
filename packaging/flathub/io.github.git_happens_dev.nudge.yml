@@ -1,0 +1,62 @@
+# Manifest for the Flathub submission: builds the tagged release from GitHub.
+# For local builds from this checkout, use packaging/flatpak/ instead.
+id: io.github.git_happens_dev.nudge
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+base: io.qt.PySide.BaseApp
+base-version: '6.11'
+command: nudge
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Tray icon (StatusNotifierItem); harmless where no tray exists.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Idle time on GNOME, for "only nudge when I'm idle".
+  - --talk-name=org.gnome.Mutter.IdleMonitor
+  # Fallback inhibitors when the Inhibit portal is missing.
+  - --talk-name=org.gnome.SessionManager
+  - --talk-name=org.freedesktop.ScreenSaver
+  # Portals (Inhibit, RemoteDesktop, Background) need no permission here, and the
+  # app may own its own ID on the session bus (single instance + `nudge` CLI).
+build-options:
+  env:
+    BASEAPP_REMOVE_WEBENGINE: '1'
+cleanup-commands:
+  - /app/cleanup-BaseApp.sh
+modules:
+  - name: python-deps
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --find-links="file://${PWD}" --prefix=${FLATPAK_DEST} --no-build-isolation dbus-next python-xlib six
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/d2/fc/c0a3f4c4eaa5a22fbef91713474666e13d0ea2a69c84532579490a9f2cc8/dbus_next-0.2.3-py3-none-any.whl
+        sha256: 58948f9aff9db08316734c0be2a120f6dc502124d9642f55e90ac82ffb16a18b
+      - type: file
+        url: https://files.pythonhosted.org/packages/fc/b8/ff33610932e0ee81ae7f1269c890f697d56ff74b9f5b2ee5d9b7fa2c5355/python_xlib-0.33-py2.py3-none-any.whl
+        sha256: c3534038d42e0df2f1392a1b30a15a4ff5fdc2b86cfa94f072bf11b10a164398
+      - type: file
+        url: https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl
+        sha256: 4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
+
+  - name: nudge
+    buildsystem: simple
+    build-commands:
+      - mkdir -p ${FLATPAK_DEST}/share/nudge
+      - cp -r nudge ${FLATPAK_DEST}/share/nudge/
+      - printf '#!/bin/sh\nPYTHONPATH=/app/share/nudge exec python3 -m nudge "$@"\n' > nudge-launcher
+      - install -Dm755 nudge-launcher ${FLATPAK_DEST}/bin/nudge
+      - install -Dm644 packaging/linux/${FLATPAK_ID}.desktop -t ${FLATPAK_DEST}/share/applications/
+      - install -Dm644 packaging/linux/${FLATPAK_ID}.metainfo.xml -t ${FLATPAK_DEST}/share/metainfo/
+      - install -Dm644 nudge/resources/icons/nudge.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+    sources:
+      - type: git
+        url: https://github.com/git-happens-dev/nudge.git
+        tag: v0.1.0
+        commit: 15ad1dcd9a4a1e8c7472b6e19ded4aeee867a0c4
+        x-checker-data:
+          type: git
+          tag-pattern: ^v([\d.]+)$
