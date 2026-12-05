@@ -4,12 +4,13 @@ desktop has no tray (stock GNOME without the AppIndicator extension)."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QFont
+from PySide6.QtGui import QCloseEvent, QFont, QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QRadioButton,
@@ -30,10 +31,19 @@ MODE_HELP = {
 }
 
 NO_TRAY_NOTE = (
-    "<b>No system tray found.</b> Nudge keeps working while this window is open "
-    "(closing it quits Nudge). To get a tray icon on GNOME, install the AppIndicator "
-    "extension: on Fedora run <code>sudo dnf install gnome-shell-extension-appindicator</code>, "
-    "enable it in the Extensions app, then log out and back in. Ubuntu ships it already."
+    "<b>No system tray found</b>, so closing this window quits Nudge. "
+    "<a href=\"#tray-help\">How do I get a tray icon?</a>"
+)
+
+TRAY_HELP = (
+    "<p>GNOME has no system tray unless an extension adds one.</p>"
+    "<p><b>Fedora:</b> run <code>sudo dnf install gnome-shell-extension-appindicator</code>, "
+    "turn on <i>AppIndicator and KStatusNotifierItem Support</i> in the Extensions app, "
+    "then log out and back in.</p>"
+    "<p><b>Debian:</b> <code>sudo apt install gnome-shell-extension-appindicator</code>, "
+    "then the same steps.</p>"
+    "<p><b>Ubuntu</b> already includes it.</p>"
+    "<p>Nudge notices the tray as soon as it appears; no restart needed.</p>"
 )
 
 
@@ -100,7 +110,9 @@ class MainWindow(QWidget):
 
         self.no_tray_note = QLabel(NO_TRAY_NOTE)
         self.no_tray_note.setWordWrap(True)
-        self.no_tray_note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.no_tray_note.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.no_tray_note.linkActivated.connect(
+            lambda _link: QMessageBox.information(self, "Get a tray icon", TRAY_HELP))
         self.no_tray_note.setFrameShape(QFrame.Shape.StyledPanel)
         self.no_tray_note.setContentsMargins(8, 6, 8, 6)
         self.no_tray_note.setVisible(not ctx.tray_available)
@@ -178,6 +190,7 @@ class MainWindow(QWidget):
             if self.countdown_box.isVisible():
                 self.countdown_box.hide()
                 self.timer.show()
+                self._schedule_fit()
             return
         self.countdown.setText(icons.clock_text(left))
         self.ends_at.setText(icons.ends_at_text(st))
@@ -185,10 +198,43 @@ class MainWindow(QWidget):
         if not self.countdown_box.isVisible():
             self.timer.hide()  # the panel says it all
             self.countdown_box.show()
+            self._schedule_fit()
 
     def set_tray_available(self, available: bool) -> None:
         self.no_tray_note.setVisible(not available)
-        self.adjustSize()
+        self._schedule_fit()
+
+    # ------------------------------------------------------------- sizing
+    # Parts of the window appear and disappear (countdown, no-tray note), and
+    # wrapped text gets taller as the window gets narrower. Keep the window
+    # exactly tall enough, so nothing is ever cut off.
+
+    def _needed_height(self, width: int) -> int:
+        layout = self.layout()
+        layout.activate()
+        if layout.hasHeightForWidth():
+            return layout.totalHeightForWidth(width)
+        return layout.totalSizeHint().height()
+
+    def _fit_height(self) -> None:
+        needed = self._needed_height(self.width())
+        self.setMinimumHeight(needed)
+        if self.height() != needed:
+            self.resize(self.width(), needed)
+
+    def _schedule_fit(self) -> None:
+        QTimer.singleShot(0, self._fit_height)  # after Qt has re-laid out the change
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._schedule_fit()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        # Narrower window -> taller wrapped text: never allow a height that clips it.
+        needed = self._needed_height(self.width())
+        if needed != self.minimumHeight():
+            self.setMinimumHeight(needed)
 
     def update_settings(self, settings: Settings) -> None:
         text = icons.stay_active_help(settings, self.ctx.status.idle_supported)
