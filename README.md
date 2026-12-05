@@ -157,3 +157,7 @@ Layout:
 The app ID is `io.github.git_happens_dev.nudge`; Flathub requires it to match the GitHub
 repository. The PyPI distribution is called `nudge-awake` because `nudge` is taken there; the
 command and the Python package are still `nudge`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
