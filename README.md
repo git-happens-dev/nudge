@@ -1,5 +1,7 @@
 # Nudge
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/git.happens.dev)
+
 Keep your computer awake, and optionally keep your status **Active** in Teams or Slack.
 It works on modern Linux (GNOME and KDE on Wayland, and X11) and on Windows 10/11.
 It needs no root access and no `/dev/uinput` setup.
@@ -160,6 +162,10 @@ Layout:
 The app ID is `io.github.git_happens_dev.nudge`; Flathub requires it to match the GitHub
 repository. The PyPI distribution is called `nudge-awake` because `nudge` is taken there; the
 command and the Python package are still `nudge`.
+
+## Support
+
+Nudge is free. If it saves your day, you can [buy me a coffee](https://buymeacoffee.com/git.happens.dev). Thank you!
 
 ## License
 

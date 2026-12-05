@@ -7,11 +7,11 @@ import logging
 import signal
 import sys
 
-from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
-from nudge import APP_ID, APP_NAME, ipc
+from nudge import APP_ID, APP_NAME, DONATE_URL, ipc
 from nudge.core.autostart import set_autostart
 from nudge.core.config import Settings
 from nudge.core.controller import Controller, Mode, Status
@@ -125,6 +125,10 @@ class AppContext(QObject):
         from nudge.ui.settings import SettingsDialog  # noqa: PLC0415
 
         SettingsDialog(self, self.window).exec()
+
+    def open_donate(self) -> None:
+        # In Flatpak, Qt routes this through the OpenURI portal.
+        QDesktopServices.openUrl(QUrl(DONATE_URL))
 
     def open_diagnostics(self) -> None:
         from nudge.ui.diagnostics import DiagnosticsDialog  # noqa: PLC0415

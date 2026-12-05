@@ -26,6 +26,7 @@
   <url type="homepage">https://github.com/git-happens-dev/nudge</url>
   <url type="bugtracker">https://github.com/git-happens-dev/nudge/issues</url>
   <url type="vcs-browser">https://github.com/git-happens-dev/nudge</url>
+  <url type="donation">https://buymeacoffee.com/git.happens.dev</url>
   <screenshots>
     <screenshot type="default">
       <caption>Choose how Nudge keeps your computer awake</caption>

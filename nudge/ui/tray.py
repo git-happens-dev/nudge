@@ -44,6 +44,7 @@ class Tray(QSystemTrayIcon):
         menu.addAction("Show window").triggered.connect(ctx.show_window)
         menu.addAction("Settings…").triggered.connect(ctx.open_settings)
         menu.addAction("Diagnostics…").triggered.connect(ctx.open_diagnostics)
+        menu.addAction("Support Nudge…").triggered.connect(ctx.open_donate)
         menu.addSeparator()
         menu.addAction("Quit").triggered.connect(ctx.quit)
 
