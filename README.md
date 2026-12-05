@@ -17,6 +17,19 @@ works where xdotool-style jigglers don't.
 
 ## Install
 
+### Easiest on Linux: the Flatpak file
+
+Download `nudge-<version>-x86_64.flatpak` from the
+[latest release](https://github.com/git-happens-dev/nudge/releases/latest) and open it:
+Fedora's Software app shows an Install button. Or from a terminal:
+
+```sh
+flatpak install --user nudge-0.1.0-x86_64.flatpak
+```
+
+The first install also downloads the KDE runtime from Flathub. The file doesn't update
+itself: install the new file when a new version comes out.
+
 ### Fedora (GNOME)
 
 ```sh
@@ -49,7 +62,7 @@ pipx install /path/to/Nudge
 
 On X11 sessions Qt also needs `libxcb-cursor0` (`sudo apt install libxcb-cursor0`).
 
-### Flatpak (any distro)
+### Build the Flatpak yourself
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
