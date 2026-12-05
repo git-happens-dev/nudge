@@ -46,9 +46,16 @@
     <control>keyboard</control>
   </supports>
   <releases>
-    <release version="0.1.0" date="2026-12-05">
+    <release version="0.1.0" date="2026-12-06">
       <description>
-        <p>First release: keep awake, stay active, timers, working hours, tray and command line.</p>
+        <p>First release.</p>
+        <ul>
+          <li>Keep awake: no screen lock, no dimming, no automatic suspend</li>
+          <li>Stay active: tiny pointer moves that cancel out, only while you're idle</li>
+          <li>Timers with a visible countdown, and working hours</li>
+          <li>Tray icon, or a window on desktops without a tray</li>
+          <li>Command line: nudge on, off, for 45m, status</li>
+        </ul>
       </description>
     </release>
   </releases>
