@@ -1,7 +1,7 @@
 # Build and install for the current user:
 #   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-#   flatpak install --user flathub org.kde.Sdk//6.11 io.qt.PySide.BaseApp//6.11
-#   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.git_happens_dev.nudge.yml
+#   flatpak install --user flathub org.flatpak.Builder org.kde.Sdk//6.11 io.qt.PySide.BaseApp//6.11
+#   flatpak run org.flatpak.Builder --user --install --force-clean build-dir packaging/flatpak/io.github.git_happens_dev.nudge.yml
 #   flatpak run io.github.git_happens_dev.nudge
 id: io.github.git_happens_dev.nudge
 runtime: org.kde.Platform

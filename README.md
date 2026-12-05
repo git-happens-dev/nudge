@@ -51,10 +51,13 @@ On X11 sessions Qt also needs `libxcb-cursor0` (`sudo apt install libxcb-cursor0
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --user flathub org.kde.Sdk//6.11 io.qt.PySide.BaseApp//6.11
-flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.git_happens_dev.nudge.yml
+flatpak install --user flathub org.flatpak.Builder org.kde.Sdk//6.11 io.qt.PySide.BaseApp//6.11
+flatpak run org.flatpak.Builder --user --install --force-clean build-dir \
+    packaging/flatpak/io.github.git_happens_dev.nudge.yml
 flatpak run io.github.git_happens_dev.nudge
 ```
+
+The command line works the same way: `flatpak run io.github.git_happens_dev.nudge status`.
 
 ### Windows 10/11
 
