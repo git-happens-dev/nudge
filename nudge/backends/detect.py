@@ -1,0 +1,115 @@
+"""Pick the best backend for each role at runtime and record why."""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+from typing import Callable, Sequence
+
+from nudge.backends.base import Backend, Backends, Candidate, Probe, RoleReport
+
+log = logging.getLogger(__name__)
+
+ROLE_AWAKE = "Keep awake"
+ROLE_ACTIVE = "Stay active"
+ROLE_IDLE = "Idle detection"
+
+
+async def choose(role: str, candidates: Sequence[Backend | tuple[str, str]]) -> tuple[Backend | None, RoleReport]:
+    """Probe candidates in order and keep the first that works.
+
+    A (name, reason) tuple is a candidate that was ruled out before probing.
+    """
+    report = RoleReport(role, None, [])
+    chosen: Backend | None = None
+    for cand in candidates:
+        if isinstance(cand, tuple):
+            report.candidates.append(Candidate(cand[0], False, cand[1]))
+            continue
+        if chosen is not None:
+            report.candidates.append(Candidate(cand.name, False, "not checked (a better option was found)"))
+            continue
+        try:
+            probe = await cand.probe()
+        except Exception as e:  # noqa: BLE001 - a broken probe just rules it out
+            probe = Probe(False, f"probe failed: {e}")
+        report.candidates.append(Candidate(cand.name, probe.available, probe.detail))
+        if probe.available:
+            chosen = cand
+            report.chosen = cand.name
+    log.info("%s: %s", role, report.chosen or "none")
+    return chosen, report
+
+
+async def detect(
+    restore_token: str | None = None,
+    on_restore_token: Callable[[str | None], None] | None = None,
+) -> Backends:
+    if sys.platform == "win32":
+        return await _detect_windows()
+    if sys.platform.startswith("linux"):
+        return await _detect_linux(restore_token, on_restore_token)
+    return Backends(report=[], notes=[f"Unsupported platform: {sys.platform}"])
+
+
+async def _detect_windows() -> Backends:
+    from nudge.backends import windows as w  # noqa: PLC0415
+
+    inh, r1 = await choose(ROLE_AWAKE, [w.WindowsInhibitor()])
+    ptr, r2 = await choose(ROLE_ACTIVE, [w.WindowsPointer()])
+    idle, r3 = await choose(ROLE_IDLE, [w.WindowsIdleMonitor()])
+    return Backends(inh, ptr, idle, [r1, r2, r3], [f"Windows {sys.getwindowsversion().build}"])
+
+
+def session_info(env=os.environ) -> tuple[str, bool, bool, str]:
+    """(session type, has X11 display, is Wayland, desktop name)."""
+    session = env.get("XDG_SESSION_TYPE", "").lower()
+    wayland = session == "wayland" or bool(env.get("WAYLAND_DISPLAY"))
+    has_x = bool(env.get("DISPLAY"))
+    desktop = env.get("XDG_CURRENT_DESKTOP", "")
+    return session or ("wayland" if wayland else "x11" if has_x else "unknown"), has_x, wayland, desktop
+
+
+async def _detect_linux(restore_token, on_restore_token) -> Backends:
+    from nudge.backends import linux_portal as lp  # noqa: PLC0415
+    from nudge.backends import linux_x11 as lx  # noqa: PLC0415
+
+    session, has_x, wayland, desktop = session_info()
+    notes = [f"Session: {session}", f"Desktop: {desktop or 'unknown'}"]
+    notes.append("Running inside Flatpak" if lp.in_flatpak() else "Not sandboxed")
+
+    try:
+        from dbus_next.aio import MessageBus  # noqa: PLC0415
+
+        bus = await MessageBus().connect()
+    except Exception as e:  # noqa: BLE001
+        log.error("No session D-Bus: %s", e)
+        bus = None
+        notes.append(f"Session D-Bus unavailable: {e}")
+
+    x11_only = (lx.XTestPointer().name, "skipped: Wayland session (XTest would only reach XWayland apps)")
+    x11_idle_skip = (lx.XScreenSaverIdleMonitor().name, "skipped: Wayland session")
+    no_x = ("X11", "no X11 display ($DISPLAY not set)")
+
+    if bus is not None:
+        inhibitors: list = [lp.PortalInhibitor(bus), lp.GnomeSessionInhibitor(bus), lp.ScreenSaverInhibitor(bus)]
+        pointers: list = [lp.PortalPointer(bus, restore_token, on_restore_token)]
+        idles: list = [lp.MutterIdleMonitor(bus), lp.ScreenSaverIdleMonitor(bus, desktop)]
+    else:
+        inhibitors, pointers, idles = [], [], []
+
+    if wayland:
+        pointers.append(x11_only)
+        idles.append(x11_idle_skip)
+    elif has_x:
+        pointers.append(lx.XTestPointer())
+        idles.append(lx.XScreenSaverIdleMonitor())
+    else:
+        pointers.append(no_x)
+        idles.append(no_x)
+
+    inh, r1 = await choose(ROLE_AWAKE, inhibitors)
+    ptr, r2 = await choose(ROLE_ACTIVE, pointers)
+    idle, r3 = await choose(ROLE_IDLE, idles)
+    return Backends(inh, ptr, idle, [r1, r2, r3], notes)

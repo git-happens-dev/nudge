@@ -1,0 +1,138 @@
+"""Abstract backend interfaces.
+
+The core controller only talks to these three interfaces, so it can be tested with
+fakes and so every platform can plug in its own implementation.
+
+All methods are coroutines and are called from the single asyncio loop that owns
+the controller (see nudge.core.runner). Implementations that wrap blocking system
+calls must keep them short.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+
+class BackendError(Exception):
+    """A backend failed; the message is shown to the user."""
+
+
+class PermissionDenied(BackendError):
+    """The user (or the system) refused the permission the backend needs."""
+
+
+@dataclass(frozen=True)
+class Probe:
+    """Result of checking whether a backend can work in this session."""
+
+    available: bool
+    detail: str
+
+
+class Backend(ABC):
+    #: Short human-readable name shown in Diagnostics, e.g. "XDG Inhibit portal".
+    name: str = "backend"
+
+    @abstractmethod
+    async def probe(self) -> Probe:
+        """Cheap check that the backend can work here. Must not prompt the user."""
+
+    async def close(self) -> None:
+        """Release everything. Called on shutdown; must be safe to call twice."""
+
+
+class IdleInhibitor(Backend):
+    """Prevents screen blanking, locking and automatic suspend."""
+
+    @abstractmethod
+    async def inhibit(self, reason: str) -> None:
+        """Start inhibiting. Calling it while already inhibiting is a no-op."""
+
+    @abstractmethod
+    async def uninhibit(self) -> None:
+        """Stop inhibiting. Calling it while not inhibiting is a no-op."""
+
+    async def close(self) -> None:
+        await self.uninhibit()
+
+
+class PointerMover(Backend):
+    """Injects relative pointer motion."""
+
+    #: Pause between the +1 and the -1 move, so both are seen as separate events.
+    nudge_gap: float = 0.02
+
+    @abstractmethod
+    async def start(self) -> None:
+        """Prepare to move the pointer. May ask the user for permission.
+
+        Raises PermissionDenied if the user refuses, BackendError on other failures.
+        Calling it while already started is a no-op.
+        """
+
+    @abstractmethod
+    async def move(self, dx: float, dy: float) -> None:
+        """Move the pointer by (dx, dy) pixels. Raises BackendError if it can't."""
+
+    @abstractmethod
+    async def stop(self) -> None:
+        """Undo start(). Calling it while stopped is a no-op."""
+
+    @property
+    @abstractmethod
+    def started(self) -> bool: ...
+
+    async def nudge(self) -> None:
+        """Move one pixel right and back, so the cursor ends where it started."""
+        await self.move(1, 0)
+        await asyncio.sleep(self.nudge_gap)
+        await self.move(-1, 0)
+
+    async def close(self) -> None:
+        await self.stop()
+
+
+class IdleMonitor(Backend):
+    """Reports how long the user has been idle."""
+
+    @abstractmethod
+    async def idle_seconds(self) -> float:
+        """Seconds since the last user input. Raises BackendError if unknown."""
+
+
+@dataclass
+class Candidate:
+    """One backend that detect.py considered for a role."""
+
+    name: str
+    available: bool
+    detail: str
+
+
+@dataclass
+class RoleReport:
+    """Diagnostics for one role: which backend was chosen and why."""
+
+    role: str  # "Keep awake", "Stay active", "Idle detection"
+    chosen: str | None
+    candidates: list[Candidate]
+
+
+@dataclass
+class Backends:
+    inhibitor: IdleInhibitor | None = None
+    pointer: PointerMover | None = None
+    idle: IdleMonitor | None = None
+    report: list[RoleReport] | None = None
+    #: Extra lines for the Diagnostics panel (session type, sandbox, ...).
+    notes: list[str] | None = None
+
+    async def close(self) -> None:
+        for b in (self.pointer, self.inhibitor, self.idle):
+            if b is not None:
+                try:
+                    await b.close()
+                except Exception:  # noqa: BLE001 - best effort on shutdown
+                    pass

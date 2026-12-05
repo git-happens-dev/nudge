@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Nudge
+GenericName=Stay Awake
+Comment=Keep your computer awake and your chat status active
+Exec=nudge run
+Icon=io.github.nudge.Nudge
+Terminal=false
+Categories=Utility;
+Keywords=awake;caffeine;jiggler;mouse;idle;inhibit;sleep;teams;slack;
+SingleMainWindow=true

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Application icon -->
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="#1d2b36"/>
+  <path d="M26 64 Q64 22 102 64 Q64 106 26 64 Z" fill="#2fb36d" stroke="#14653b" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="64" cy="64" r="16" fill="#1f1f1f"/>
+  <circle cx="70" cy="57" r="5" fill="#ffffff"/>
+  <path d="M22 47 L11 64 L22 81 Z M106 47 L117 64 L106 81 Z" fill="#2fb36d" stroke="#14653b" stroke-width="3" stroke-linejoin="round"/>
+</svg>

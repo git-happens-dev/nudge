@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Keep awake + Stay active: open eye with motion arrows -->
+  <path d="M10 32 Q32 8 54 32 Q32 56 10 32 Z" fill="#2fb36d" stroke="#14653b" stroke-width="2.5" stroke-linejoin="round"/>
+  <circle cx="32" cy="32" r="9.5" fill="#1f1f1f"/>
+  <circle cx="35.5" cy="28.5" r="3" fill="#ffffff"/>
+  <path d="M8 21 L1 32 L8 43 Z M56 21 L63 32 L56 43 Z" fill="#2fb36d" stroke="#14653b" stroke-width="2" stroke-linejoin="round"/>
+</svg>

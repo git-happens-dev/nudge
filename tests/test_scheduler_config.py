@@ -1,0 +1,76 @@
+from datetime import datetime
+
+import pytest
+
+from nudge.core import config
+from nudge.core.config import Settings
+from nudge.core.scheduler import Schedule, format_duration, parse_clock, parse_duration
+
+
+@pytest.mark.parametrize(
+    "text, seconds",
+    [("45m", 2700), ("2h", 7200), ("1h30m", 5400), ("90s", 90), ("30", 1800),
+     (" 1h 5m ", 3900), ("1.5h", 5400)],
+)
+def test_parse_duration(text, seconds):
+    assert parse_duration(text) == seconds
+
+
+@pytest.mark.parametrize("text", ["", "abc", "10x", "0m", "m", "1h30"])
+def test_parse_duration_rejects(text):
+    with pytest.raises(ValueError):
+        parse_duration(text)
+
+
+@pytest.mark.parametrize("secs, text", [(40, "40 s"), (60, "1 min"), (61, "2 min"),
+                                        (3600, "1 h 00 min"), (3900, "1 h 05 min")])
+def test_format_duration(secs, text):
+    assert format_duration(secs) == text
+
+
+def test_parse_clock_rejects_bad_times():
+    for bad in ("24:00", "9", "9:60", "nine"):
+        with pytest.raises(ValueError):
+            parse_clock(bad)
+
+
+def test_disabled_schedule_always_allows():
+    assert Schedule(enabled=False, days=[]).allows(datetime(2026, 12, 6, 3, 0))
+
+
+def test_weekday_hours():
+    s = Schedule(enabled=True, days=[0, 1, 2, 3, 4], start="09:00", end="17:30")
+    assert s.allows(datetime(2026, 12, 7, 9, 0))  # Monday
+    assert s.allows(datetime(2026, 12, 7, 17, 29))
+    assert not s.allows(datetime(2026, 12, 7, 17, 30))
+    assert not s.allows(datetime(2026, 12, 7, 8, 59))
+    assert not s.allows(datetime(2026, 12, 6, 12, 0))  # Sunday
+
+
+def test_overnight_range_belongs_to_start_day():
+    s = Schedule(enabled=True, days=[4], start="22:00", end="06:00")  # Friday night
+    assert s.allows(datetime(2026, 12, 11, 23, 0))  # Fri 23:00
+    assert s.allows(datetime(2026, 12, 12, 5, 0))  # Sat 05:00
+    assert not s.allows(datetime(2026, 12, 12, 23, 0))  # Sat 23:00
+    assert not s.allows(datetime(2026, 12, 11, 5, 0))  # Fri 05:00 (Thursday's night)
+
+
+def test_config_roundtrip(tmp_path):
+    p = tmp_path / "c.json"
+    s = Settings(nudge_interval=90, schedule=Schedule(enabled=True, days=[1], start="8:00"))
+    config.save(s, p)
+    assert config.load(p) == s
+
+
+def test_config_tolerates_garbage_and_unknown_keys(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text("{not json")
+    assert config.load(p) == Settings()
+    p.write_text('{"nudge_interval": 1, "future_option": true, "last_mode": "bogus"}')
+    s = config.load(p)
+    assert s.nudge_interval == 5 and s.last_mode == "active"
+
+
+def test_missing_config_gives_defaults(tmp_path):
+    s = config.load(tmp_path / "nope.json")
+    assert s.nudge_interval == 60 and s.only_when_idle and s.idle_threshold == 50

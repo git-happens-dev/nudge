@@ -1,0 +1,110 @@
+"""Fake backends and a controllable clock for testing the core without a desktop."""
+
+from __future__ import annotations
+
+from nudge.backends.base import (
+    BackendError,
+    IdleInhibitor,
+    IdleMonitor,
+    PermissionDenied,
+    PointerMover,
+    Probe,
+)
+
+
+class FakeClock:
+    def __init__(self, start: float = 1_800_000_000.0) -> None:
+        self.now = start
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class FakeInhibitor(IdleInhibitor):
+    name = "fake inhibitor"
+
+    def __init__(self, fail: bool = False) -> None:
+        self.active = False
+        self.fail = fail
+        self.calls: list[str] = []
+
+    async def probe(self) -> Probe:
+        return Probe(True, "fake")
+
+    async def inhibit(self, reason: str) -> None:
+        self.calls.append("inhibit")
+        if self.fail:
+            raise BackendError("inhibit broke")
+        self.active = True
+
+    async def uninhibit(self) -> None:
+        if self.active:
+            self.calls.append("uninhibit")
+        self.active = False
+
+
+class FakePointer(PointerMover):
+    name = "fake pointer"
+    nudge_gap = 0
+
+    def __init__(self, deny: bool = False, fail_on_move: bool = False) -> None:
+        self.deny = deny
+        self.fail_on_move = fail_on_move
+        self._started = False
+        self.moves: list[tuple[float, float]] = []
+        self.starts = 0
+        self.stops = 0
+
+    async def probe(self) -> Probe:
+        return Probe(True, "fake")
+
+    @property
+    def started(self) -> bool:
+        return self._started
+
+    async def start(self) -> None:
+        if self._started:
+            return
+        self.starts += 1
+        if self.deny:
+            raise PermissionDenied("denied in test")
+        self._started = True
+
+    async def move(self, dx: float, dy: float) -> None:
+        if not self._started:
+            raise BackendError("not started")
+        if self.fail_on_move:
+            raise BackendError("session closed")
+        self.moves.append((dx, dy))
+
+    async def stop(self) -> None:
+        if self._started:
+            self.stops += 1
+        self._started = False
+
+    @property
+    def nudge_count(self) -> int:
+        return len(self.moves) // 2
+
+    @property
+    def net_offset(self) -> tuple[float, float]:
+        return (sum(m[0] for m in self.moves), sum(m[1] for m in self.moves))
+
+
+class FakeIdle(IdleMonitor):
+    name = "fake idle"
+
+    def __init__(self, idle: float = 0.0, fail: bool = False) -> None:
+        self.idle = idle
+        self.fail = fail
+
+    async def probe(self) -> Probe:
+        return Probe(True, "fake")
+
+    async def idle_seconds(self) -> float:
+        if self.fail:
+            raise BackendError("idle broke")
+        return self.idle
