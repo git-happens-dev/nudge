@@ -118,6 +118,12 @@ nudge run --headless  # no UI at all; control it with the commands above
 - active hours and days (schedule)
 - start on login
 - turn on at start
+- turn off after the computer has been asleep (on by default)
+- turn off when the battery drops to a set level (20% by default)
+- a keyboard shortcut to turn Nudge on or off (off by default). On Linux the
+  desktop owns the shortcut: Nudge suggests Ctrl+Alt+N, and GNOME (48+) or
+  KDE Plasma (6+) asks you to confirm it once. Change it later with
+  **Change…** in Settings or in the system keyboard settings.
 
 They are saved in `~/.config/nudge/config.json`, or `%APPDATA%\Nudge\config.json` on Windows.
 The log is in `~/.local/state/nudge/nudge.log` (`%LOCALAPPDATA%\Nudge\nudge.log` on Windows).
@@ -140,6 +146,9 @@ The log is in `~/.local/state/nudge/nudge.log` (`%LOCALAPPDATA%\Nudge\nudge.log`
 | Keep awake | Inhibit portal, then `org.gnome.SessionManager`, then `org.freedesktop.ScreenSaver`. On plain X11 window managers: X screen saver reset plus a systemd-logind inhibitor. Last resort: logind alone (blocks suspend, not blanking). | `SetThreadExecutionState` |
 | Stay active | Wayland: RemoteDesktop portal, `NotifyPointerMotion(+1,0)` then `(-1,0)`. X11: XTest relative motion first (no permission dialog), the portal second. | `SendInput` |
 | Idle time | `org.gnome.Mutter.IdleMonitor`, then `ScreenSaver.GetSessionIdleTime` (not on KDE Wayland), then XScreenSaver on X11 | `GetLastInputInfo` |
+| Battery | UPower | `GetSystemPowerStatus` |
+| Keyboard shortcut | GlobalShortcuts portal | `RegisterHotKey` |
+| Sleep detection | A jump of more than 90 s in the wall clock between two once-a-second checks | same |
 
 **Diagnostics** (tray menu, window, or `nudge diagnose`) shows which backend was picked
 for each role and why each of the others was skipped.
@@ -165,8 +174,9 @@ Layout:
 - `nudge/core/` holds the state machine (`controller.py`), the timers and schedule
   (`scheduler.py`), settings (`config.py`), and the asyncio thread the UI hands work to
   (`runner.py`, `service.py`).
-- `nudge/backends/` holds the platform implementations behind three interfaces in
-  `base.py`: `IdleInhibitor`, `PointerMover` and `IdleMonitor`.
+- `nudge/backends/` holds the platform implementations behind the interfaces in
+  `base.py`: `IdleInhibitor`, `PointerMover`, `IdleMonitor`, `PowerMonitor` and
+  `HotkeyBackend`.
 - `nudge/ui/` holds the PySide6 tray, window and dialogs.
 - `nudge/ipc.py` is the single-instance control channel: D-Bus on Linux, a named pipe on
   Windows.

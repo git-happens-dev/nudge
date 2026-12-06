@@ -28,6 +28,14 @@ class Settings:
     #: The mode "on" and left-click use: "awake" or "active".
     last_mode: str = "active"
     schedule: Schedule = field(default_factory=Schedule)
+    #: Turn off after the computer was asleep (lid closed, Suspend).
+    off_after_sleep: bool = True
+    #: Turn off when, on battery, the charge drops below low_battery_percent.
+    off_on_low_battery: bool = True
+    low_battery_percent: int = 20
+    #: System-wide shortcut that turns Nudge on or off.
+    hotkey_enabled: bool = False
+    hotkey: str = "Ctrl+Alt+N"
     #: RemoteDesktop portal restore token, so permission is asked only once.
     portal_restore_token: str | None = None
 
@@ -36,7 +44,15 @@ class Settings:
         d = Settings()
         self.nudge_interval = _clamp_int(self.nudge_interval, d.nudge_interval, 5, 86400)
         self.idle_threshold = _clamp_int(self.idle_threshold, d.idle_threshold, 5, 86400)
-        for name in ("only_when_idle", "start_on_login", "start_enabled"):
+        self.low_battery_percent = _clamp_int(self.low_battery_percent, d.low_battery_percent, 5, 95)
+        try:
+            from nudge.core.hotkeys import parse_hotkey  # noqa: PLC0415
+
+            self.hotkey = parse_hotkey(self.hotkey).text
+        except (ValueError, TypeError, AttributeError):
+            self.hotkey = d.hotkey
+        for name in ("only_when_idle", "start_on_login", "start_enabled", "off_after_sleep",
+                     "off_on_low_battery", "hotkey_enabled"):
             if not isinstance(getattr(self, name), bool):
                 setattr(self, name, getattr(d, name))
         if self.last_mode not in ("awake", "active"):

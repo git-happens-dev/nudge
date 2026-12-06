@@ -6,11 +6,27 @@ controller's asyncio thread holds it and the OS drops it if Nudge is killed.
 
 from __future__ import annotations
 
+import asyncio
 import ctypes
+import logging
 import sys
+import threading
 from ctypes import wintypes
+from typing import Callable
 
-from nudge.backends.base import BackendError, IdleInhibitor, IdleMonitor, PointerMover, Probe
+from nudge.backends.base import (
+    BackendError,
+    HotkeyBackend,
+    IdleInhibitor,
+    IdleMonitor,
+    PointerMover,
+    PowerMonitor,
+    PowerState,
+    Probe,
+)
+from nudge.core.hotkeys import parse_hotkey, to_win32
+
+log = logging.getLogger(__name__)
 
 ES_SYSTEM_REQUIRED = 0x00000001
 ES_DISPLAY_REQUIRED = 0x00000002
@@ -61,6 +77,26 @@ class INPUT(ctypes.Structure):
 
 class LASTINPUTINFO(ctypes.Structure):
     _fields_ = [("cbSize", _UINT), ("dwTime", _DWORD)]
+
+
+class SYSTEM_POWER_STATUS(ctypes.Structure):  # noqa: N801
+    _fields_ = [
+        ("ACLineStatus", ctypes.c_uint8),
+        ("BatteryFlag", ctypes.c_uint8),
+        ("BatteryLifePercent", ctypes.c_uint8),
+        ("SystemStatusFlag", ctypes.c_uint8),
+        ("BatteryLifeTime", _DWORD),
+        ("BatteryFullLifeTime", _DWORD),
+    ]
+
+
+BATTERY_FLAG_NO_BATTERY, BATTERY_FLAG_UNKNOWN = 128, 255
+AC_OFFLINE = 0
+PERCENT_UNKNOWN = 255
+
+WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
+PM_NOREMOVE = 0
+ERROR_HOTKEY_ALREADY_REGISTERED = 1409
 
 
 def _user32():
@@ -158,3 +194,110 @@ class WindowsIdleMonitor(IdleMonitor):
         k.GetTickCount.restype = wintypes.DWORD
         # Both are 32-bit millisecond tick counts; mask handles the 49.7-day wrap.
         return ((k.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0
+
+
+class WindowsPower(PowerMonitor):
+    name = "GetSystemPowerStatus"
+
+    def _read(self) -> SYSTEM_POWER_STATUS:
+        st = SYSTEM_POWER_STATUS()
+        if not _kernel32().GetSystemPowerStatus(ctypes.byref(st)):
+            raise BackendError(f"GetSystemPowerStatus failed (error {ctypes.get_last_error()})")
+        return st
+
+    async def probe(self) -> Probe:
+        try:
+            st = self._read()
+        except BackendError as e:
+            return Probe(False, str(e))
+        if st.BatteryFlag in (BATTERY_FLAG_NO_BATTERY, BATTERY_FLAG_UNKNOWN):
+            return Probe(False, "no battery")
+        return Probe(True, "kernel32 GetSystemPowerStatus")
+
+    async def state(self) -> PowerState:
+        st = self._read()
+        percent = None if st.BatteryLifePercent == PERCENT_UNKNOWN else float(st.BatteryLifePercent)
+        return PowerState(st.ACLineStatus == AC_OFFLINE, percent)
+
+
+class WindowsHotkey(HotkeyBackend):
+    """RegisterHotKey on a thread of its own, which runs the message loop the
+    WM_HOTKEY messages arrive on. Windows drops the hotkey when the thread ends."""
+
+    name = "RegisterHotKey"
+    HOTKEY_ID = 1
+
+    def __init__(self) -> None:
+        self._thread: threading.Thread | None = None
+        self._thread_id: int | None = None
+
+    async def probe(self) -> Probe:
+        try:
+            _user32()
+        except BackendError as e:
+            return Probe(False, str(e))
+        return Probe(True, "user32 RegisterHotKey")
+
+    async def bind(self, trigger: str, on_activate: Callable[[], None]) -> str:
+        await self.unbind()
+        hotkey = parse_hotkey(trigger)
+        mods, vk = to_win32(hotkey)
+        loop = asyncio.get_running_loop()
+        ready: asyncio.Future[str | None] = loop.create_future()
+
+        def report(error: str | None) -> None:
+            loop.call_soon_threadsafe(lambda: ready.done() or ready.set_result(error))
+
+        def fire() -> None:
+            loop.call_soon_threadsafe(on_activate)
+
+        thread = threading.Thread(target=self._loop, args=(mods, vk, hotkey.text, report, fire),
+                                  name="hotkey", daemon=True)
+        thread.start()
+        error = await ready
+        if error:
+            await asyncio.to_thread(thread.join, 2)
+            raise BackendError(error)
+        self._thread = thread
+        return hotkey.text
+
+    def _loop(self, mods: int, vk: int, text: str, report, fire) -> None:
+        try:
+            u, k = _user32(), _kernel32()
+            k.GetCurrentThreadId.restype = wintypes.DWORD
+            u.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
+            u.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+            u.GetMessageW.restype = wintypes.BOOL
+            u.PeekMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT,
+                                       wintypes.UINT, wintypes.UINT]
+            msg = wintypes.MSG()
+            # Create this thread's message queue, so unbind() can post WM_QUIT to it.
+            u.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_NOREMOVE)
+            self._thread_id = k.GetCurrentThreadId()
+            if not u.RegisterHotKey(None, self.HOTKEY_ID, mods, vk):
+                err = ctypes.get_last_error()
+                if err == ERROR_HOTKEY_ALREADY_REGISTERED:
+                    report(f"{text} is already used by another app; choose another shortcut")
+                else:
+                    report(f"RegisterHotKey failed (error {err})")
+                return
+        except Exception as e:  # noqa: BLE001
+            report(f"could not set up the shortcut: {e}")
+            return
+        report(None)
+        try:
+            while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                if msg.message == WM_HOTKEY and msg.wParam == self.HOTKEY_ID:
+                    fire()
+        finally:
+            u.UnregisterHotKey(None, self.HOTKEY_ID)
+
+    async def unbind(self) -> None:
+        thread, self._thread = self._thread, None
+        if thread is None:
+            return
+        u = _user32()
+        u.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        if not u.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0):
+            log.warning("could not stop the hotkey thread (error %d)", ctypes.get_last_error())
+        await asyncio.to_thread(thread.join, 2)

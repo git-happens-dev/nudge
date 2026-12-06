@@ -56,6 +56,22 @@ async def portal_version(bus: MessageBus, interface: str) -> int | None:
         return None
 
 
+async def register_app_id(bus: MessageBus) -> str:
+    """Tell xdg-desktop-portal our app ID (host apps only; Flatpak does it for us).
+
+    Must come before any other portal call on this connection. Lets the desktop
+    name Nudge in its dialogs and remember per-app permissions and shortcuts.
+    Returns a line for Diagnostics.
+    """
+    try:
+        await call(bus, PORTAL_BUS, PORTAL_PATH, "org.freedesktop.host.portal.Registry", "Register",
+                   "sa{sv}", [APP_ID, {}])
+    except BackendError as e:
+        log.debug("portal app ID registration failed: %s", e)
+        return "Portal app ID: not registered (older xdg-desktop-portal)"
+    return f"Portal app ID: {APP_ID}"
+
+
 # --------------------------------------------------------------------- inhibit
 
 

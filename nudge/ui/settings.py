@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QTime
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -10,13 +11,16 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QKeySequenceEdit,
     QLabel,
     QMessageBox,
+    QPushButton,
     QSpinBox,
     QTimeEdit,
     QVBoxLayout,
 )
 
+from nudge.core.hotkeys import parse_hotkey
 from nudge.core.scheduler import DAY_NAMES, parse_clock
 
 
@@ -75,6 +79,9 @@ class SettingsDialog(QDialog):
         self.sched = sched
         root.addWidget(sched)
 
+        root.addWidget(self._build_auto_off(s, st))
+        root.addWidget(self._build_hotkey(s, st))
+
         general = QGroupBox("Startup")
         gl = QVBoxLayout(general)
         self.login = QCheckBox("Start Nudge when I log in", checked=s.start_on_login)
@@ -89,12 +96,86 @@ class SettingsDialog(QDialog):
         root.addWidget(buttons)
         self._settings = s
 
+    def _build_auto_off(self, s, st) -> QGroupBox:
+        box = QGroupBox("Turn off automatically")
+        form = QFormLayout(box)
+        self.after_sleep = QCheckBox("After the computer has been asleep (e.g. lid closed)",
+                                     checked=s.off_after_sleep)
+        form.addRow(self.after_sleep)
+        row = QHBoxLayout()
+        self.low_battery = QCheckBox("When the battery drops to", checked=s.off_on_low_battery)
+        self.battery_percent = QSpinBox(suffix=" %", minimum=5, maximum=95, value=s.low_battery_percent)
+        row.addWidget(self.low_battery)
+        row.addWidget(self.battery_percent)
+        row.addStretch(1)
+        form.addRow(row)
+        if st.power_supported:
+            self.low_battery.toggled.connect(self.battery_percent.setEnabled)
+            self.battery_percent.setEnabled(s.off_on_low_battery)
+        else:
+            self.low_battery.setEnabled(False)
+            self.battery_percent.setEnabled(False)
+            self.low_battery.setText("When the battery drops to (no battery found)")
+        return box
+
+    def _build_hotkey(self, s, st) -> QGroupBox:
+        box = QGroupBox("Keyboard shortcut")
+        form = QFormLayout(box)
+        self.hotkey_on = QCheckBox("Turn Nudge on or off with a keyboard shortcut", checked=s.hotkey_enabled)
+        form.addRow(self.hotkey_on)
+        self.hotkey_edit: QKeySequenceEdit | None = None
+        if st.hotkey_desktop_owned:
+            # The desktop decides the keys; we only suggest Ctrl+Alt+N the first time.
+            current = st.hotkey or (f"{s.hotkey} (suggested)" if not st.hotkey_error else "not set")
+            row = QHBoxLayout()
+            row.addWidget(QLabel(f"Shortcut: <b>{current}</b>"))
+            row.addStretch(1)
+            if st.hotkey_configurable:
+                change = QPushButton("Change…")
+                change.setEnabled(st.hotkey is not None)
+                change.setToolTip("Opens the desktop's shortcut settings for Nudge")
+                change.clicked.connect(self.ctx.configure_hotkey)
+                row.addWidget(change)
+            form.addRow(row)
+            note = QLabel("The desktop asks you to confirm the shortcut the first time.")
+            note.setWordWrap(True)
+            note.setStyleSheet("color: palette(placeholder-text);")
+            form.addRow(note)
+        else:
+            self.hotkey_edit = QKeySequenceEdit(QKeySequence(s.hotkey))
+            try:
+                self.hotkey_edit.setMaximumSequenceLength(1)  # Qt >= 6.5
+            except AttributeError:
+                pass
+            self.hotkey_edit.setEnabled(s.hotkey_enabled)
+            self.hotkey_on.toggled.connect(self.hotkey_edit.setEnabled)
+            form.addRow("Shortcut", self.hotkey_edit)
+        if st.hotkey_error:
+            err = QLabel(st.hotkey_error)
+            err.setWordWrap(True)
+            form.addRow(err)
+        if not st.hotkey_supported:
+            box.setEnabled(False)
+            box.setTitle("Keyboard shortcut (not available here; see Diagnostics)")
+        return box
+
     def accept(self) -> None:
         if self.sched.isChecked() and not any(cb.isChecked() for cb in self.days):
             QMessageBox.warning(self, "Nudge Settings",
                                 "Tick at least one day, or untick \"Only between these hours\".")
             return
         s = self._settings
+        if self.hotkey_edit is not None and self.hotkey_on.isChecked():
+            text = self.hotkey_edit.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
+            try:
+                s.hotkey = parse_hotkey(text).text
+            except ValueError as e:
+                QMessageBox.warning(self, "Nudge Settings", f"That shortcut can't be used: {e}.")
+                return
+        s.hotkey_enabled = self.hotkey_on.isChecked()
+        s.off_after_sleep = self.after_sleep.isChecked()
+        s.off_on_low_battery = self.low_battery.isChecked()
+        s.low_battery_percent = self.battery_percent.value()
         s.nudge_interval = self.interval.value()
         s.only_when_idle = self.only_idle.isChecked()
         s.idle_threshold = self.threshold.value()

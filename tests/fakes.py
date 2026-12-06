@@ -6,10 +6,13 @@ import asyncio
 
 from nudge.backends.base import (
     BackendError,
+    HotkeyBackend,
     IdleInhibitor,
     IdleMonitor,
     PermissionDenied,
     PointerMover,
+    PowerMonitor,
+    PowerState,
     Probe,
 )
 
@@ -135,3 +138,54 @@ class FakeIdle(IdleMonitor):
         if self.fail:
             raise BackendError("idle broke")
         return self.idle
+
+
+class FakePower(PowerMonitor):
+    name = "fake power"
+
+    def __init__(self, on_battery: bool = False, percent: float | None = 80.0) -> None:
+        self.on_battery = on_battery
+        self.percent = percent
+        self.fail = False
+        self.calls = 0
+
+    async def probe(self) -> Probe:
+        return Probe(True, "fake")
+
+    async def state(self) -> PowerState:
+        self.calls += 1
+        if self.fail:
+            raise BackendError("no power info")
+        return PowerState(self.on_battery, self.percent)
+
+
+class FakeHotkey(HotkeyBackend):
+    name = "fake hotkey"
+
+    def __init__(self) -> None:
+        self.bound: str | None = None
+        self.callback = None
+        self.binds: list[str] = []
+        self.fail: str | None = None  # "deny" or an error text
+        self.dialog: asyncio.Event | None = None  # set to make bind() wait
+
+    async def probe(self) -> Probe:
+        return Probe(True, "fake")
+
+    async def bind(self, trigger, on_activate):
+        self.binds.append(trigger)
+        if self.dialog is not None:
+            await self.dialog.wait()
+        if self.fail == "deny":
+            raise PermissionDenied("declined")
+        if self.fail:
+            raise BackendError(self.fail)
+        self.bound, self.callback = trigger, on_activate
+        return trigger
+
+    async def unbind(self):
+        self.bound, self.callback = None, None
+
+    def press(self):
+        assert self.callback is not None
+        self.callback()

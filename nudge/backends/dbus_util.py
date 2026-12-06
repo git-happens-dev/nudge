@@ -104,6 +104,8 @@ def unwrap(value: Any) -> Any:
         return unwrap(value.value)
     if isinstance(value, dict):
         return {k: unwrap(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [unwrap(v) for v in value]
     return value
 
 

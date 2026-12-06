@@ -14,6 +14,8 @@ log = logging.getLogger(__name__)
 ROLE_AWAKE = "Keep awake"
 ROLE_ACTIVE = "Stay active"
 ROLE_IDLE = "Idle detection"
+ROLE_POWER = "Battery"
+ROLE_HOTKEY = "Keyboard shortcut"
 
 
 async def choose(role: str, candidates: Sequence[Backend | tuple[str, str]]) -> tuple[Backend | None, RoleReport]:
@@ -59,7 +61,10 @@ async def _detect_windows() -> Backends:
     inh, r1 = await choose(ROLE_AWAKE, [w.WindowsInhibitor()])
     ptr, r2 = await choose(ROLE_ACTIVE, [w.WindowsPointer()])
     idle, r3 = await choose(ROLE_IDLE, [w.WindowsIdleMonitor()])
-    return Backends(inh, ptr, idle, [r1, r2, r3], [f"Windows {sys.getwindowsversion().build}"])
+    power, r4 = await choose(ROLE_POWER, [w.WindowsPower()])
+    hotkey, r5 = await choose(ROLE_HOTKEY, [w.WindowsHotkey()])
+    return Backends(inh, ptr, idle, [r1, r2, r3, r4, r5], [f"Windows {sys.getwindowsversion().build}"],
+                    power=power, hotkey=hotkey)
 
 
 def session_info(env=os.environ) -> tuple[str, bool, bool, str]:
@@ -73,6 +78,8 @@ def session_info(env=os.environ) -> tuple[str, bool, bool, str]:
 
 async def _detect_linux(restore_token, on_restore_token) -> Backends:
     from nudge.backends import linux_portal as lp  # noqa: PLC0415
+    from nudge.backends import linux_power  # noqa: PLC0415
+    from nudge.backends import linux_shortcuts  # noqa: PLC0415
     from nudge.backends import linux_x11 as lx  # noqa: PLC0415
 
     session, has_x, wayland, desktop = session_info()
@@ -88,6 +95,8 @@ async def _detect_linux(restore_token, on_restore_token) -> Backends:
         log.error("No session D-Bus: %s", e)
         bus = None
         notes.append(f"Session D-Bus unavailable: {e}")
+    if bus is not None and not lp.in_flatpak():
+        notes.append(await lp.register_app_id(bus))
 
     x11_session = has_x and not wayland
     inhibitors: list = []
@@ -114,4 +123,7 @@ async def _detect_linux(restore_token, on_restore_token) -> Backends:
     inh, r1 = await choose(ROLE_AWAKE, inhibitors)
     ptr, r2 = await choose(ROLE_ACTIVE, pointers)
     idle, r3 = await choose(ROLE_IDLE, idles)
-    return Backends(inh, ptr, idle, [r1, r2, r3], notes)
+    power, r4 = await choose(ROLE_POWER, [linux_power.UPowerMonitor()])
+    hotkeys = [linux_shortcuts.PortalHotkey(bus)] if bus is not None else [("GlobalShortcuts", "no session D-Bus")]
+    hotkey, r5 = await choose(ROLE_HOTKEY, hotkeys)
+    return Backends(inh, ptr, idle, [r1, r2, r3, r4, r5], notes, power=power, hotkey=hotkey)

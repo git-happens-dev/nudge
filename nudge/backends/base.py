@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import Callable
 
 
 class BackendError(Exception):
@@ -116,6 +117,58 @@ class IdleMonitor(Backend):
         """Seconds since the last user input. Raises BackendError if unknown."""
 
 
+@dataclass(frozen=True)
+class PowerState:
+    on_battery: bool
+    #: Charge of the main battery, or None if there is no battery.
+    percent: float | None
+
+
+class PowerMonitor(Backend):
+    """Reports whether the computer runs on battery, and the charge."""
+
+    @abstractmethod
+    async def state(self) -> PowerState:
+        """Current power state. Raises BackendError if unknown."""
+
+
+class HotkeyBackend(Backend):
+    """A system-wide keyboard shortcut."""
+
+    @abstractmethod
+    async def bind(self, trigger: str, on_activate: Callable[[], None]) -> str:
+        """Register `trigger` (e.g. "Ctrl+Alt+N") and call on_activate when it is pressed.
+
+        on_activate is called on the asyncio loop. Returns a description of the
+        shortcut actually bound (the desktop may let the user choose another).
+        Raises PermissionDenied if the user refuses, BackendError otherwise.
+        Binding again replaces the previous shortcut.
+        """
+
+    @abstractmethod
+    async def unbind(self) -> None:
+        """Remove the shortcut. Safe to call when nothing is bound."""
+
+    #: True when the desktop decides the final key combination (Nudge only
+    #: suggests one), so the settings shouldn't pretend to set it.
+    desktop_owned = False
+    #: Called with the new description when the user changes the shortcut
+    #: outside Nudge (in the desktop's settings).
+    on_description: Callable[[str], None] | None = None
+
+    @property
+    def can_configure(self) -> bool:
+        """Whether configure() can open the desktop's shortcut settings."""
+        return False
+
+    async def configure(self) -> None:
+        """Open the desktop's own shortcut settings, where it has them."""
+        raise BackendError("this system has no shortcut settings to open")
+
+    async def close(self) -> None:
+        await self.unbind()
+
+
 @dataclass
 class Candidate:
     """One backend that detect.py considered for a role."""
@@ -142,9 +195,11 @@ class Backends:
     report: list[RoleReport] | None = None
     #: Extra lines for the Diagnostics panel (session type, sandbox, ...).
     notes: list[str] | None = None
+    power: PowerMonitor | None = None
+    hotkey: HotkeyBackend | None = None
 
     async def close(self) -> None:
-        for b in (self.pointer, self.inhibitor, self.idle):
+        for b in (self.pointer, self.inhibitor, self.idle, self.power, self.hotkey):
             if b is not None:
                 try:
                     await b.close()

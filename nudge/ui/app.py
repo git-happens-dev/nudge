@@ -112,6 +112,8 @@ class AppContext(QObject):
             self.tray.showMessage(APP_NAME, text, icon, 8000)
         elif kind == "error":
             QMessageBox.warning(self.window, APP_NAME, text)
+        elif kind == "notice":
+            QMessageBox.information(self.window, APP_NAME, text)
         elif self.window is not None:
             QApplication.alert(self.window)  # the window shows the message itself
 
@@ -125,6 +127,12 @@ class AppContext(QObject):
         from nudge.ui.settings import SettingsDialog  # noqa: PLC0415
 
         SettingsDialog(self, self.window).exec()
+
+    def configure_hotkey(self) -> None:
+        fut = self.runner.submit(self.controller.configure_hotkey())
+        fut.add_done_callback(
+            lambda f: f.cancelled() or f.exception() is None
+            or self.event.emit("error", f"Could not open the shortcut settings: {f.exception()}"))
 
     def open_donate(self) -> None:
         # In Flatpak, Qt routes this through the OpenURI portal.

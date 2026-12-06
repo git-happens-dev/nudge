@@ -22,7 +22,9 @@ finish-args:
   # Fallback inhibitors when the Inhibit portal is missing.
   - --talk-name=org.gnome.SessionManager
   - --talk-name=org.freedesktop.ScreenSaver
-  # Portals (Inhibit, RemoteDesktop, Background) need no permission here, and the
+  # Battery level, for "turn off when the battery drops to N%".
+  - --system-talk-name=org.freedesktop.UPower
+  # Portals (Inhibit, RemoteDesktop, GlobalShortcuts, Background) need no permission here, and the
   # app may own its own ID on the session bus (single instance + `nudge` CLI).
 build-options:
   env:

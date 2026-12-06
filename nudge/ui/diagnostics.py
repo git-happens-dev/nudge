@@ -49,6 +49,16 @@ def render(ctx) -> tuple[str, str]:
         f"Nudges this session: {st.nudges}"
         + (f", last at {time.strftime('%H:%M:%S', time.localtime(st.last_nudge))}" if st.last_nudge else ""),
     ]
+    if st.power_supported:
+        if st.on_battery is None:
+            live.append("Battery: not read yet")
+        else:
+            pct = f"{st.battery_percent:.0f}%" if st.battery_percent is not None else "level unknown"
+            live.append(f"Battery: {pct}, {'on battery' if st.on_battery else 'plugged in'}")
+    if st.hotkey is not None:
+        live.append(f"Keyboard shortcut: {st.hotkey or 'bound (the desktop did not say which keys)'}")
+    elif st.hotkey_error:
+        live.append(f"Keyboard shortcut: {st.hotkey_error}")
     if st.message:
         live.append(f"Last message: {st.message}")
     line("\nNow", "<h4>Now</h4>")

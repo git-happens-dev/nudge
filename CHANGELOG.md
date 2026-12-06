@@ -6,10 +6,22 @@ All notable changes to Nudge are listed here. Versions follow
 ## [Unreleased]
 
 ### Added
+- Turns itself off after the computer has been asleep (lid closed or
+  suspended), so it doesn't keep a laptop awake in a bag once it wakes up.
+  On by default; can be switched off in Settings.
+- Turns itself off when the battery drops to a set level (20% by default),
+  using UPower on Linux and GetSystemPowerStatus on Windows.
+- Optional global keyboard shortcut (Ctrl+Alt+N suggested) to turn Nudge on
+  or off: the GlobalShortcuts portal on GNOME 48+ and KDE Plasma 6, where the
+  desktop confirms the keys, and RegisterHotKey on Windows.
+- Diagnostics shows the battery and shortcut backends.
 - Automated tests on Linux and Windows for every change (GitHub Actions).
 - README section on how Nudge is made (AI disclosure).
 
 ### Changed
+- Outside Flatpak, Nudge registers its app ID with xdg-desktop-portal, so
+  desktop dialogs name it and remember its permissions. GNOME may ask once
+  more for the Stay active permission after updating.
 - Stay active is described as keeping apps that time out on inactivity from
   marking you idle; "teams" and "slack" removed from the search keywords.
 
