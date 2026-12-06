@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.git_happens_dev.nudge</id>
   <name>Nudge</name>
-  <summary>Keep your computer awake and your chat status active</summary>
+  <summary>Keep your computer awake while you need it</summary>
   <developer id="io.github.git_happens_dev">
     <name>git-happens-dev</name>
   </developer>
@@ -14,8 +14,8 @@
       for as long as you need: until you turn it off, for a set time, or during working hours.
     </p>
     <p>
-      Optionally it also keeps chat apps showing you as active, by moving the pointer one
-      pixel and back while you're away. The cursor ends where it started.
+      Optionally it also makes tiny pointer moves while you're away, so apps that time out on inactivity don't mark you idle.
+      The pointer moves one pixel and back, so the cursor ends where it started.
     </p>
     <p>
       It works on Wayland through the official desktop portals, with no root access and no
@@ -51,7 +51,7 @@
         <p>First release.</p>
         <ul>
           <li>Keep awake: no screen lock, no dimming, no automatic suspend</li>
-          <li>Stay active: tiny pointer moves that cancel out, only while you're idle</li>
+          <li>Stay active: tiny pointer moves that cancel out, only while you're away</li>
           <li>Timers with a visible countdown, and working hours</li>
           <li>Tray icon, or a window on desktops without a tray</li>
           <li>Command line: nudge on, off, for 45m, status</li>

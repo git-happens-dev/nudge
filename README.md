@@ -2,7 +2,8 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/git.happens.dev)
 
-Keep your computer awake, and optionally keep your status **Active** in Teams or Slack.
+Keep your computer awake while you need it: no screen lock, no dimming, no sleep.
+Optionally, **Stay active** makes tiny pointer moves while you're away, so apps that time out on inactivity don't mark you idle.
 It works on modern Linux (GNOME and KDE on Wayland, and X11) and on Windows 10/11.
 It needs no root access and no `/dev/uinput` setup.
 
@@ -13,7 +14,7 @@ works where xdotool-style jigglers don't.
 |---|---|
 | **Off** | Normal behaviour. |
 | **Keep awake** | No screen lock, no dimming, no automatic suspend. |
-| **Keep awake + Stay active** | Also moves the pointer 1 px right and back every 60 s (by default only once you've been idle for 50 s), so chat apps see activity. The cursor ends where it started. |
+| **Keep awake + Stay active** | Also moves the pointer 1 px right and back every 60 s (by default only once you've been idle for 50 s), so apps that time out on inactivity see activity. The cursor ends where it started. |
 
 ## Install
 
@@ -175,6 +176,11 @@ Layout:
 The app ID is `io.github.git_happens_dev.nudge`; Flathub requires it to match the GitHub
 repository. The PyPI distribution is called `nudge-awake` because `nudge` is taken there; the
 command and the Python package are still `nudge`.
+
+## How Nudge is made
+
+Most of Nudge's code, documentation, icons and packaging were written with an AI
+assistant (Claude, by Anthropic) under my direction. I test and maintain it myself.
 
 ## Support
 

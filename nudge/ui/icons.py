@@ -90,4 +90,4 @@ def stay_active_help(s: Settings, idle_supported: bool) -> str:
     text = f"Also moves the pointer 1 px and back {_every(s.nudge_interval)}"
     if s.only_when_idle and idle_supported:
         text += f", once you've been idle for {_span(s.idle_threshold)}"
-    return text + ", so chat apps keep showing you as active."
+    return text + ", so apps that time out on inactivity don't mark you idle."

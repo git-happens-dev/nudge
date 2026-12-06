@@ -7,6 +7,11 @@ All notable changes to Nudge are listed here. Versions follow
 
 ### Added
 - Automated tests on Linux and Windows for every change (GitHub Actions).
+- README section on how Nudge is made (AI disclosure).
+
+### Changed
+- Stay active is described as keeping apps that time out on inactivity from
+  marking you idle; "teams" and "slack" removed from the search keywords.
 
 ## [0.1.0] - 2026-12-06
 

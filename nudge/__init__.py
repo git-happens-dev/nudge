@@ -1,4 +1,4 @@
-"""Nudge: keep the computer awake and your chat status active."""
+"""Nudge: keep the computer awake while you need it."""
 
 __version__ = "0.1.0"
 

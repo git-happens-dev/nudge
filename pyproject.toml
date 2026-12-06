@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nudge-awake"  # "nudge" is taken on PyPI; the command and import name stay `nudge`
 version = "0.1.0"
-description = "Keep your computer awake and your chat status active, on Wayland, X11 and Windows."
+description = "Keep your computer awake while you need it, on Wayland, X11 and Windows."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

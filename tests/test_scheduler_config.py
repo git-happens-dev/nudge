@@ -83,10 +83,10 @@ def test_stay_active_help_uses_settings():
 
     assert stay_active_help(Settings(), True) == (
         "Also moves the pointer 1 px and back every minute, once you've been idle for 50 s, "
-        "so chat apps keep showing you as active.")
+        "so apps that time out on inactivity don't mark you idle.")
     assert "every 2 minutes, once" in stay_active_help(Settings(nudge_interval=120), True)
     assert "every 45 s, so" in stay_active_help(Settings(nudge_interval=45, only_when_idle=False), True)
-    assert "idle" not in stay_active_help(Settings(), False)  # no idle monitor on this desktop
+    assert "once you've been idle" not in stay_active_help(Settings(), False)  # no idle monitor here
     assert "idle for 90 s," in stay_active_help(Settings(idle_threshold=90), True)  # not rounded
     assert "idle for 2 minutes," in stay_active_help(Settings(idle_threshold=120), True)
 
