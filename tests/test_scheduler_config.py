@@ -1,3 +1,4 @@
+import sys
 from datetime import datetime
 
 import pytest
@@ -109,6 +110,7 @@ def test_config_repairs_schedule(tmp_path):
     assert sched.days == [1] and sched.start == "09:00" and sched.end == "17:30"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix file permissions")
 def test_config_file_is_private(tmp_path):
     p = tmp_path / "c.json"
     config.save(Settings(portal_restore_token="secret"), p)
