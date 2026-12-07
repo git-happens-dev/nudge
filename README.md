@@ -25,7 +25,7 @@ Download `nudge-<version>-x86_64.flatpak` from the
 Fedora's Software app shows an Install button. Or from a terminal:
 
 ```sh
-flatpak install --user nudge-0.1.0-x86_64.flatpak
+flatpak install --user nudge-0.2.0-x86_64.flatpak
 ```
 
 The first install also downloads the KDE runtime from Flathub. The file doesn't update

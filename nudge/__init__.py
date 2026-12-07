@@ -1,6 +1,6 @@
 """Nudge: keep the computer awake while you need it."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 APP_NAME = "Nudge"
 # Reverse-DNS id used for the D-Bus name, Flatpak id, .desktop file and autostart entry.

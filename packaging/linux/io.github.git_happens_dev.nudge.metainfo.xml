@@ -46,6 +46,16 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.2.0" date="2026-12-08">
+      <description>
+        <ul>
+          <li>Turns itself off after the computer has been asleep, e.g. with the lid closed</li>
+          <li>Turns itself off when the battery runs low (20% by default)</li>
+          <li>Optional keyboard shortcut to turn Nudge on or off</li>
+          <li>Diagnostics shows the battery and shortcut backends</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-06">
       <description>
         <p>First release.</p>
